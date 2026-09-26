@@ -32,4 +32,11 @@ export class CreateStandaloneWarrantyDto {
   @IsInt()
   @Min(1)
   frequencyMonths?: number;
+
+  // First service visit. For a product installed long ago, "install date +
+  // frequency" is already in the past; the form suggests the next upcoming
+  // date instead. Omitted: install date + frequency, as before.
+  @IsOptional()
+  @IsDateString()
+  nextServiceDate?: string;
 }

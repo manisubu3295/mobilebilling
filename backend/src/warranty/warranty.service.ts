@@ -376,7 +376,7 @@ export class WarrantyService {
     const serviceFrequency = dto.serviceFrequency ?? ServiceFrequency.QUARTERLY;
     const warrantyPeriodMonths = dto.warrantyPeriodMonths ?? 12;
     const customMonths = serviceFrequency === ServiceFrequency.CUSTOM ? dto.frequencyMonths ?? 3 : null;
-    const firstDueDate = addFrequency(startDate, serviceFrequency, customMonths);
+    const firstDueDate = dto.nextServiceDate ? new Date(dto.nextServiceDate) : addFrequency(startDate, serviceFrequency, customMonths);
 
     return this.prisma.$transaction(async (tx) => {
       const warranty = await tx.warranty.create({

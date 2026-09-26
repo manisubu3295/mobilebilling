@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Search, Users, Plus, Phone, ChevronRight, X, Pencil, UserCheck, UserX } from 'lucide-react';
 import api from '@/lib/api';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { ProductTag, ProductTagRows, saveProductTags, useCanTagProducts } from '@/components/customers/ProductTagger';
 
 interface Customer {
   id: string;
@@ -228,27 +229,51 @@ function CustomerFormModal({ customer, onClose, onSave }: { customer?: Customer;
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const canTag = useCanTagProducts();
+  const [tags, setTags] = useState<ProductTag[]>([]);
+  // Set once the customer is saved, so a retry after a product error only
+  // saves the remaining products (never a second customer).
+  const [savedId, setSavedId] = useState<string | null>(null);
 
   const handleSave = async () => {
     setError('');
     if (!form.name || !form.phone) { setError('Name and phone are required.'); return; }
+    if (tags.some((t) => !t.productId)) { setError('Select a product for each product row, or remove the empty row.'); return; }
     setSaving(true);
+    let customerId = savedId;
     try {
-      if (isEdit) {
-        await api.put(`/customers/${customer!.id}`, form);
-      } else {
-        await api.post('/customers', form);
+      if (!customerId) {
+        if (isEdit) {
+          await api.put(`/customers/${customer!.id}`, form);
+          customerId = customer!.id;
+        } else {
+          const { data } = await api.post('/customers', form);
+          customerId = data.id as string;
+        }
+        setSavedId(customerId);
       }
-      onSave();
     } catch (e: any) {
       setError(e.response?.data?.message || `Failed to ${isEdit ? 'update' : 'create'} customer`);
-    } finally {
       setSaving(false);
+      return;
     }
+    if (tags.length) {
+      const { saved, error: tagError } = await saveProductTags(customerId!, tags);
+      setTags((cur) => cur.filter((t) => !saved.includes(t.key)));
+      if (tagError) {
+        setError(`Customer saved${saved.length ? ` with ${saved.length} product${saved.length === 1 ? '' : 's'}` : ''}. Remaining product not added: ${tagError}`);
+        setSaving(false);
+        return;
+      }
+    }
+    setSaving(false);
+    onSave();
   };
 
   const f = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((p) => ({ ...p, [k]: e.target.value }));
+  // Once the customer is saved, closing still refreshes the list.
+  const close = () => (savedId ? onSave() : onClose());
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
@@ -258,7 +283,7 @@ function CustomerFormModal({ customer, onClose, onSave }: { customer?: Customer;
         <div className="flex items-center gap-2 px-6 py-4 border-b shrink-0">
           <Users className="h-5 w-5 text-red-700" />
           <h2 className="text-lg font-bold">{isEdit ? 'Edit Customer' : 'Add Customer'}</h2>
-          <button onClick={onClose} className="ml-auto text-gray-400 hover:text-gray-700 text-2xl">&times;</button>
+          <button onClick={close} aria-label="Close" className="ml-auto text-gray-400 hover:text-gray-700 text-2xl">&times;</button>
         </div>
         <div className="p-6 space-y-3 overflow-y-auto min-h-0">
           {error && <p className="text-sm text-red-600 bg-red-50 p-2 rounded">{error}</p>}
@@ -283,11 +308,20 @@ function CustomerFormModal({ customer, onClose, onSave }: { customer?: Customer;
               />
             </div>
           ))}
+          {canTag && (
+            <div className="border-t pt-4">
+              <p className="text-sm font-semibold text-gray-800">Products they have</p>
+              <p className="mb-2 text-xs text-gray-500">
+                For a purifier bought earlier or elsewhere: it gets a warranty / AMC record and goes on the service schedule.
+              </p>
+              <ProductTagRows tags={tags} onChange={setTags} />
+            </div>
+          )}
         </div>
         <div className="flex gap-3 px-6 py-4 border-t shrink-0">
-          <button onClick={onClose} className="flex-1 py-2 border rounded-lg text-sm text-gray-600 hover:bg-gray-50">Cancel</button>
+          <button onClick={close} className="flex-1 py-2 border rounded-lg text-sm text-gray-600 hover:bg-gray-50">{savedId ? 'Close' : 'Cancel'}</button>
           <button onClick={handleSave} disabled={saving} className="flex-1 py-2 bg-red-700 text-white rounded-lg text-sm font-medium hover:bg-red-800 disabled:opacity-50">
-            {saving ? 'Saving…' : isEdit ? 'Save Changes' : 'Add Customer'}
+            {saving ? 'Saving…' : savedId ? 'Save products' : isEdit ? 'Save Changes' : 'Add Customer'}
           </button>
         </div>
       </div>

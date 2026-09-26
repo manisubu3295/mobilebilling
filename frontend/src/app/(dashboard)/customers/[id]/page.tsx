@@ -12,6 +12,7 @@ import { printReceipt } from '@/lib/print-receipt';
 import { useBillingStore } from '@/store/billing.store';
 import { WarrantyCardModal } from '@/components/service/WarrantyCardModal';
 import { frequencyLabel } from '@/components/service/ServiceAdminModals';
+import { ProductTag, ProductTagRows, newProductTag, saveProductTags, useCanTagProducts } from '@/components/customers/ProductTagger';
 
 interface History {
   customer: {
@@ -59,6 +60,8 @@ export default function CustomerHistoryPage() {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('ALL');
   const [cardFor, setCardFor] = useState<string | null>(null);
+  const [tagging, setTagging] = useState(false);
+  const canTag = useCanTagProducts();
   const [printing, setPrinting] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -204,10 +207,23 @@ export default function CustomerHistoryPage() {
           </section>
         </div>
 
-        {/* AMCs */}
-        {data.warranties.length > 0 && (
+        {/* AMCs — and the products they own, which owners / managers can add */}
+        {(data.warranties.length > 0 || canTag) && (
           <section className="rounded-xl border bg-white p-4">
-            <h2 className="mb-3 text-sm font-semibold text-gray-800">Warranty / AMC</h2>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-gray-800">Products &amp; Warranty / AMC</h2>
+              {canTag && (
+                <button
+                  onClick={() => setTagging(true)}
+                  className="flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                >
+                  + Add product
+                </button>
+              )}
+            </div>
+            {data.warranties.length === 0 && (
+              <p className="text-sm text-gray-400">No products recorded yet — add the purifier(s) this customer already has.</p>
+            )}
             <div className="divide-y">
               {data.warranties.map((w) => {
                 const until = w.warrantyPeriodMonths
@@ -310,6 +326,7 @@ export default function CustomerHistoryPage() {
       </div>
 
       {cardFor && <WarrantyCardModal warrantyId={cardFor} onClose={() => setCardFor(null)} onSaved={load} />}
+      {tagging && <AddProductsModal customerId={c.id} customerName={c.name} onClose={() => setTagging(false)} onSaved={() => { setTagging(false); load(); }} />}
     </div>
   );
 }
@@ -329,6 +346,56 @@ function Row({ label, value }: { label: string; value: string }) {
     <div className="flex justify-between text-gray-700">
       <span>{label}</span>
       <span>{value}</span>
+    </div>
+  );
+}
+
+// Register products this customer already owns (warranty / AMC + service schedule).
+function AddProductsModal({ customerId, customerName, onClose, onSaved }: {
+  customerId: string; customerName: string; onClose: () => void; onSaved: () => void;
+}) {
+  const [tags, setTags] = useState<ProductTag[]>(() => [newProductTag()]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [anySaved, setAnySaved] = useState(false);
+
+  const save = async () => {
+    setError('');
+    if (!tags.length) { onClose(); return; }
+    if (tags.some((t) => !t.productId)) { setError('Select a product for each row, or remove the empty row.'); return; }
+    setSaving(true);
+    const { saved, error: tagError } = await saveProductTags(customerId, tags);
+    setSaving(false);
+    if (saved.length) setAnySaved(true);
+    setTags((cur) => cur.filter((t) => !saved.includes(t.key)));
+    if (tagError) { setError(tagError); return; }
+    onSaved();
+  };
+
+  const close = () => (anySaved ? onSaved() : onClose());
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+      <div className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col rounded-2xl bg-white shadow-2xl">
+        <div className="flex items-center gap-2 border-b px-5 py-4 shrink-0">
+          <ShieldCheck className="h-5 w-5 text-red-700" />
+          <div className="min-w-0">
+            <h2 className="font-bold">Add products</h2>
+            <p className="truncate text-xs text-gray-500">{customerName}</p>
+          </div>
+          <button onClick={close} aria-label="Close" className="ml-auto text-2xl text-gray-400 hover:text-gray-700">&times;</button>
+        </div>
+        <div className="min-h-0 space-y-3 overflow-y-auto p-5">
+          {error && <p className="rounded bg-red-50 p-2 text-sm text-red-600">{error}</p>}
+          <ProductTagRows tags={tags} onChange={setTags} />
+        </div>
+        <div className="flex gap-3 border-t px-5 py-4 shrink-0">
+          <button onClick={close} className="flex-1 rounded-lg border py-2 text-sm text-gray-600 hover:bg-gray-50">Cancel</button>
+          <button onClick={save} disabled={saving} className="flex-1 rounded-lg bg-red-700 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50">
+            {saving ? 'Saving…' : 'Save products'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
