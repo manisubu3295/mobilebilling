@@ -232,6 +232,7 @@ model RefreshToken {
   createdAt DateTime @default(now()) @map("created_at")
 
   @@index([token])
+  @@index([userId])
   @@map("refresh_tokens")
 }
 
@@ -464,6 +465,7 @@ model Invoice {
   @@index([customerId])
   @@index([createdAt])
   @@index([storeId, billType])
+  @@index([technicianId])
   @@map("invoices")
 }
 
@@ -490,6 +492,7 @@ model InvoiceItem {
   serialUnits SerialInventory[]
   warranty    Warranty?
 
+  @@index([invoiceId])
   @@map("invoice_items")
 }
 
@@ -627,6 +630,7 @@ model ServiceJob {
 
   @@index([storeId, status, dueDate])
   @@index([assignedToId, status])
+  @@index([warrantyId])
   @@map("service_jobs")
 }
 
@@ -678,6 +682,7 @@ model Notification {
 
   @@index([storeId, status])
   @@index([recipientUserId, status])
+  @@index([serviceJobId])
   @@map("notifications")
 }
 
@@ -708,6 +713,7 @@ model Quotation {
   items QuotationItem[]
 
   @@index([storeId, status])
+  @@index([customerId])
   @@map("quotations")
 }
 
@@ -723,6 +729,7 @@ model QuotationItem {
   taxAmount   Decimal   @map("tax_amount") @db.Decimal(10, 2)
   lineTotal   Decimal   @map("line_total") @db.Decimal(10, 2)
 
+  @@index([quotationId])
   @@map("quotation_items")
 }
 

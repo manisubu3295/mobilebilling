@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { Wrench, MapPin, MessageSquare, IndianRupee, CheckCircle2, Phone, MessageCircle, Receipt, Package, Search, X, CalendarPlus } from 'lucide-react';
 import api from '@/lib/api';
@@ -89,6 +89,8 @@ const REQUEST_LABEL: Record<string, { text: string; tone: string }> = {
   CANCELLED: { text: 'Not approved', tone: 'bg-red-100 text-red-600' },
 };
 
+const HISTORY_DAYS = 90;
+
 export default function MyServiceJobsPage() {
   const [jobs, setJobs] = useState<ServiceJob[]>([]);
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
@@ -101,11 +103,21 @@ export default function MyServiceJobsPage() {
   const [scheduling, setScheduling] = useState(false);
   const [sentMsg, setSentMsg] = useState('');
 
+  // History (finished visits) is fetched only for the window on screen;
+  // "All" means the last 90 days — Custom reaches further back.
+  const historyParams = useMemo(() => {
+    const day = (offset: number) => localDateString(new Date(Date.now() + offset * 86400000));
+    if (dateFilter === 'TODAY') return { historyFrom: day(0), historyTo: day(0) };
+    if (dateFilter === 'WEEK') return { historyFrom: day(-6), historyTo: day(0) };
+    if (dateFilter === 'CUSTOM') return { historyFrom: from, historyTo: to };
+    return { historyFrom: day(-HISTORY_DAYS), historyTo: day(0) };
+  }, [dateFilter, from, to]);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const [{ data }, reqs] = await Promise.all([
-        api.get('/warranty/service-jobs/my'),
+        api.get('/warranty/service-jobs/my', { params: historyParams }),
         api.get('/warranty/service-requests/my').catch(() => ({ data: [] })),
       ]);
       setJobs(data);
@@ -113,7 +125,7 @@ export default function MyServiceJobsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [historyParams]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -223,7 +235,9 @@ export default function MyServiceJobsPage() {
             ))}
             {history.length > 0 && (
               <>
-                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide pt-2">History</p>
+                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide pt-2">
+                  History{dateFilter === 'ALL' && <span className="normal-case font-normal"> · last {HISTORY_DAYS} days (use Custom for older)</span>}
+                </p>
                 {history.map((j) => (
                   <JobCard key={j.id} job={j} onClick={() => setOpen(j)} />
                 ))}

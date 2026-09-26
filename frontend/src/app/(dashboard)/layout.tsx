@@ -101,7 +101,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     if (!account?.serviceModuleEnabled || !(isAdminRole || isStaffRole)) return;
     const load = () => {
       Promise.all([
-        api.get('/warranty/nearing-due', isStaffRole ? { params: { until: localDateString() } } : undefined),
+        api.get('/warranty/nearing-due', { params: isStaffRole ? { until: localDateString(), summary: 1 } : { summary: 1 } }),
         api.get('/notifications/unread-count'),
       ]).then(([due, unread]) => {
         setDueCount((due.data.overdueCount ?? 0) + (due.data.upcomingCount ?? 0) + (unread.data ?? 0));

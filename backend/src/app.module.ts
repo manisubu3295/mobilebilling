@@ -22,7 +22,9 @@ import { WebsiteModule } from './website/website.module';
 
 @Module({
   imports: [
-    ThrottlerModule.forRoot([{ ttl: 60000, limit: 20 }]),
+    // Per endpoint, per client IP. Sensitive endpoints (login, signup, password
+    // reset, website leads) set their own much lower limits.
+    ThrottlerModule.forRoot([{ ttl: 60000, limit: 300 }]),
     MasterPrismaModule,
     PrismaModule,
     TenancyModule,

@@ -195,8 +195,13 @@ export class WarrantyController {
 
   @Get('service-jobs/my')
   @Roles(Role.SERVICE_STAFF, ...ADMIN_ROLES)
-  myServiceJobs(@CurrentUser('storeId') storeId: string, @CurrentUser('id') userId: string) {
-    return this.warrantyService.myServiceJobs(storeId, userId);
+  myServiceJobs(
+    @CurrentUser('storeId') storeId: string,
+    @CurrentUser('id') userId: string,
+    @Query('historyFrom') historyFrom?: string,
+    @Query('historyTo') historyTo?: string,
+  ) {
+    return this.warrantyService.myServiceJobs(storeId, userId, { from: historyFrom, to: historyTo });
   }
 
   @Post('service-jobs')
@@ -322,7 +327,8 @@ export class WarrantyController {
     @Query('days') days?: string,
     @Query('from') from?: string,
     @Query('until') until?: string,
+    @Query('summary') summary?: string,
   ) {
-    return this.warrantyService.nearingDue(storeId, role, userId, days !== undefined ? +days : undefined, { from, until });
+    return this.warrantyService.nearingDue(storeId, role, userId, days !== undefined ? +days : undefined, { from, until }, summary === '1');
   }
 }

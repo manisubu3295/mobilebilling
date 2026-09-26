@@ -130,13 +130,21 @@ export class WarrantyService {
         ...warrantyInclude,
         ...(withJobs
           ? {
+              // Only what the Service screen and its visit editor read —
+              // with every visit of every AMC, trimming ids / timestamps
+              // matters for response size and time.
               serviceJobs: {
                 orderBy: { dueDate: 'desc' as const },
-                include: {
+                select: {
+                  id: true, status: true, dueDate: true, visitDate: true, closedAt: true,
+                  isExtra: true, serviceCategory: true, customerFeedback: true,
+                  customerChargeAmount: true, customerChargeNotes: true,
+                  staffExpenseAmount: true, staffExpenseNotes: true,
+                  requestNote: true, reviewNote: true, remindedAt: true, invoiceId: true,
                   assignedTo: { select: { id: true, name: true } },
                   requestedBy: { select: { id: true, name: true } },
                   invoice: { select: { id: true, billNo: true, invoiceNumber: true, totalAmount: true } },
-                  parts: { include: { sku: { select: { product: { select: { name: true } } } } } },
+                  parts: { select: { id: true, quantity: true, sku: { select: { product: { select: { name: true } } } } } },
                 },
               },
             }
@@ -489,9 +497,27 @@ export class WarrantyService {
     });
   }
 
-  myServiceJobs(storeId: string, userId: string) {
+  // Every open visit, plus finished ones in the history window the screen is
+  // showing (by visit / close date). Without a window: everything, as before.
+  myServiceJobs(storeId: string, userId: string, history?: { from?: string; to?: string }) {
+    const from = history?.from ? new Date(history.from + 'T00:00:00+05:30') : null;
+    const to = history?.to ? new Date(history.to + 'T23:59:59+05:30') : null;
+    const windowed = from || to;
+    const range = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
     return this.prisma.serviceJob.findMany({
-      where: { storeId, assignedToId: userId },
+      where: {
+        storeId,
+        assignedToId: userId,
+        ...(windowed
+          ? {
+              OR: [
+                { status: { notIn: [ServiceJobStatus.COMPLETED, ServiceJobStatus.CANCELLED] } },
+                { status: { in: [ServiceJobStatus.COMPLETED, ServiceJobStatus.CANCELLED] }, closedAt: range },
+                { status: { in: [ServiceJobStatus.COMPLETED, ServiceJobStatus.CANCELLED] }, closedAt: null, dueDate: range },
+              ],
+            }
+          : {}),
+      },
       include: serviceJobInclude,
       orderBy: { dueDate: 'asc' },
     });
@@ -1394,7 +1420,7 @@ export class WarrantyService {
     };
   }
 
-  async nearingDue(storeId: string, role: Role, userId: string, daysAhead?: number, range?: { from?: string; until?: string }) {
+  async nearingDue(storeId: string, role: Role, userId: string, daysAhead?: number, range?: { from?: string; until?: string }, summaryOnly = false) {
     // No explicit window requested — fall back to the store's own configured
     // "Next Service" lookahead instead of a hardcoded number, so the bell
     // badge, the notifications page, and the Next Service screen all agree
@@ -1413,18 +1439,32 @@ export class WarrantyService {
     const fromDate = range?.from ? new Date(range.from + 'T00:00:00+05:30') : null;
 
     const isStaff = role === Role.SERVICE_STAFF;
+    const where = {
+      storeId,
+      status: { in: [ServiceJobStatus.SCHEDULED, ServiceJobStatus.ASSIGNED, ServiceJobStatus.IN_PROGRESS] },
+      dueDate: { lte: horizon, ...(fromDate ? { gte: fromDate } : {}) },
+      ...(isStaff ? { assignedToId: userId } : {}),
+    };
+    const now = new Date();
+
+    // Counts only — for the bell (polled every minute), the dashboard and
+    // the notifications summary, which never show the visits themselves.
+    if (summaryOnly) {
+      const [overdueCount, upcomingCount, unassignedCount] = await Promise.all([
+        this.prisma.serviceJob.count({ where: { ...where, dueDate: { ...where.dueDate, lt: now } } }),
+        this.prisma.serviceJob.count({ where: { ...where, dueDate: { ...where.dueDate, gte: fromDate && fromDate > now ? fromDate : now } } }),
+        // A technician only sees their own visits, so none are unassigned.
+        isStaff ? Promise.resolve(0) : this.prisma.serviceJob.count({ where: { ...where, assignedToId: null } }),
+      ]);
+      return { items: [], overdueCount, upcomingCount, unassignedCount, daysAhead: effectiveDays };
+    }
+
     const jobs = await this.prisma.serviceJob.findMany({
-      where: {
-        storeId,
-        status: { in: [ServiceJobStatus.SCHEDULED, ServiceJobStatus.ASSIGNED, ServiceJobStatus.IN_PROGRESS] },
-        dueDate: { lte: horizon, ...(fromDate ? { gte: fromDate } : {}) },
-        ...(isStaff ? { assignedToId: userId } : {}),
-      },
+      where,
       include: serviceJobInclude,
       orderBy: { dueDate: 'asc' },
     });
 
-    const now = new Date();
     const items = jobs.map((j) => ({ ...j, overdue: j.dueDate < now }));
     return {
       items,

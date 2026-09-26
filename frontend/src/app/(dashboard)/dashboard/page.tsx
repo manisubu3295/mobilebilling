@@ -38,7 +38,7 @@ export default function DashboardPage() {
           api.get('/billing/collections'),
           api.get('/inventory/low-stock'),
           serviceOn ? api.get('/warranty', { params: { status: 'PENDING_APPROVAL' } }) : Promise.resolve({ data: [] }),
-          serviceOn ? api.get('/warranty/nearing-due') : Promise.resolve({ data: { overdueCount: 0, upcomingCount: 0 } }),
+          serviceOn ? api.get('/warranty/nearing-due', { params: { summary: 1 } }) : Promise.resolve({ data: { overdueCount: 0, upcomingCount: 0 } }),
         ]);
         if (cancelled) return;
 

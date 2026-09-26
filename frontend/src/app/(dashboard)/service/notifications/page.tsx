@@ -46,15 +46,14 @@ export default function NotificationsPage() {
     try {
       const [{ data }, dueRes] = await Promise.all([
         api.get('/notifications'),
-        api.get('/warranty/nearing-due', { params: { until: localDateString() } }).catch(() => null),
+        api.get('/warranty/nearing-due', { params: { until: localDateString(), summary: 1 } }).catch(() => null),
       ]);
       setNotifications(data);
       if (dueRes) {
-        const items: Array<{ overdue: boolean; assignedTo: unknown }> = dueRes.data.items;
         setDue({
-          overdue: items.filter((i) => i.overdue).length,
-          today: items.filter((i) => !i.overdue).length,
-          unassigned: items.filter((i) => !i.assignedTo).length,
+          overdue: dueRes.data.overdueCount ?? 0,
+          today: dueRes.data.upcomingCount ?? 0,
+          unassigned: dueRes.data.unassignedCount ?? 0,
         });
       }
     } finally {

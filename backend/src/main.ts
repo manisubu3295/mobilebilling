@@ -1,7 +1,9 @@
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe } from '@nestjs/common';
 import * as cookieParser from 'cookie-parser';
+import compression = require('compression');
 import * as express from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
@@ -19,9 +21,15 @@ async function bootstrap() {
   // pattern Settings already uses for the store QR image) — images are
   // resized client-side first, but PDFs and several images together can
   // still add up.
-  const app = await NestFactory.create(AppModule, { bodyParser: false });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
+  // Behind nginx on the same host: take the client IP from X-Forwarded-For
+  // (only when the request comes from loopback, so it can't be spoofed), so
+  // rate limits apply per user instead of to the whole shop at once.
+  app.set('trust proxy', 'loopback');
 
   app.use(helmet());
+  // gzip responses: list endpoints are mostly repetitive JSON.
+  app.use(compression());
   app.use(cookieParser());
   app.use(express.json({ limit: '30mb' }));
   app.use(express.urlencoded({ limit: '30mb', extended: true }));

@@ -456,7 +456,11 @@ function QuotationDetailModal({ quotation, onClose, onConverted }: { quotation: 
           </div>
 
           <button
-            onClick={() => printQuotation(quotation)}
+            onClick={async () => {
+              // The list leaves out the store logo; fetch the full quotation to print.
+              const { data } = await api.get(`/quotations/${quotation.id}`).catch(() => ({ data: quotation }));
+              printQuotation(data);
+            }}
             className="w-full py-2 border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50"
           >
             Print / Save as PDF

@@ -87,10 +87,15 @@ export class QuotationsService {
     return quotation;
   }
 
+  // The list leaves out the store's logo / QR images (base64, repeated on
+  // every row); printing fetches the single quotation, which has them.
   listQuotations(storeId: string, status?: QuotationStatus) {
     return this.prisma.quotation.findMany({
       where: { storeId, ...(status ? { status } : {}) },
-      include: quotationInclude,
+      include: {
+        ...quotationInclude,
+        store: { select: { id: true, name: true, address: true, phone: true, gstNumber: true } },
+      },
       orderBy: { createdAt: 'desc' },
     });
   }

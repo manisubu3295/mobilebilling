@@ -22,17 +22,25 @@ export interface WebsiteProduct {
   isFeatured: boolean;
 }
 
+// Uploaded photos come back as paths on the API host (/api/v1/…/images/0?v=…);
+// make those absolute so the shop (a different domain) can load them. Other
+// paths (e.g. /images/… from this site's own public folder) stay as they are.
+const API_ORIGIN = new URL(BASE).origin;
+function withAbsoluteImages(p: WebsiteProduct): WebsiteProduct {
+  return { ...p, images: (p.images || []).map((src) => (src.startsWith('/api/') ? API_ORIGIN + src : src)) };
+}
+
 export async function fetchProducts(): Promise<WebsiteProduct[]> {
   const res = await fetch(`${BASE}/products`, { cache: 'no-store' });
   if (!res.ok) return [];
-  return res.json();
+  return ((await res.json()) as WebsiteProduct[]).map(withAbsoluteImages);
 }
 
 export async function fetchProduct(id: string): Promise<WebsiteProduct | null> {
   try {
     const res = await fetch(`${BASE}/products/${encodeURIComponent(id)}`, { cache: 'no-store' });
     if (!res.ok) return null;
-    return res.json();
+    return withAbsoluteImages(await res.json());
   } catch {
     return null;
   }

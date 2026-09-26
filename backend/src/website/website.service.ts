@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { MasterPrismaService } from '../master-prisma/master-prisma.service';
@@ -31,6 +32,22 @@ function itemsSignature(items: { productId: string; qty: number }[] | null | und
     .join(',');
 }
 
+// Uploaded photos are stored as base64 data URLs. The public API returns a
+// short image URL per photo instead (served by productImage in the public
+// controller), so the product list stays small and photos can be cached.
+// The ?v= hash changes whenever a photo changes.
+function withImageUrls<T extends { id: string; images: unknown }>(siteKey: string, product: T): T {
+  if (!Array.isArray(product.images)) return product;
+  return {
+    ...product,
+    images: product.images.map((src: unknown, i: number) =>
+      typeof src === 'string' && src.startsWith('data:')
+        ? `/api/v1/public/site/${encodeURIComponent(siteKey)}/products/${product.id}/images/${i}?v=${createHash('sha1').update(src).digest('hex').slice(0, 10)}`
+        : src,
+    ),
+  };
+}
+
 @Injectable()
 export class WebsiteService {
   constructor(
@@ -54,10 +71,26 @@ export class WebsiteService {
   async listPublicProducts(siteKey: string) {
     const account = await this.resolvePublicAccount(siteKey);
     const tenant = await this.tenantConnections.getClientForAccount(account.id);
-    return tenant.websiteProduct.findMany({
+    const products = await tenant.websiteProduct.findMany({
       where: { isActive: true },
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     });
+    return products.map((p) => withImageUrls(siteKey, p));
+  }
+
+  // Serves one uploaded (base64) product photo as binary; photos that are
+  // already URLs are redirected to.
+  async getPublicProductImage(siteKey: string, id: string, index: number) {
+    const account = await this.resolvePublicAccount(siteKey);
+    const tenant = await this.tenantConnections.getClientForAccount(account.id);
+    const product = await tenant.websiteProduct.findFirst({ where: { id, isActive: true }, select: { images: true } });
+    const images = Array.isArray(product?.images) ? product.images : [];
+    const src = images[index];
+    if (typeof src !== 'string' || !src) throw new NotFoundException('Image not found');
+    const m = /^data:([^;,]+)?(;base64)?,(.*)$/s.exec(src);
+    if (!m) return { redirect: src };
+    const data = m[2] ? Buffer.from(m[3], 'base64') : Buffer.from(decodeURIComponent(m[3]));
+    return { mime: m[1] || 'application/octet-stream', data };
   }
 
   // One product for the shop's product detail page (active products only),
@@ -70,7 +103,7 @@ export class WebsiteService {
       include: { categoryRef: { select: { name: true } }, subCategory: { select: { name: true } } },
     });
     if (!product) throw new NotFoundException('Product not found');
-    return product;
+    return withImageUrls(siteKey, product);
   }
 
   // Active category tree for the storefront menu (top level → sub-categories).
