@@ -252,13 +252,15 @@ function CustomerFormModal({ customer, onClose, onSave }: { customer?: Customer;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md">
-        <div className="flex items-center gap-2 p-6 border-b">
+      {/* Capped to the screen height: the fields scroll, the header and the
+          Save button stay visible. */}
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] flex flex-col">
+        <div className="flex items-center gap-2 px-6 py-4 border-b shrink-0">
           <Users className="h-5 w-5 text-red-700" />
           <h2 className="text-lg font-bold">{isEdit ? 'Edit Customer' : 'Add Customer'}</h2>
           <button onClick={onClose} className="ml-auto text-gray-400 hover:text-gray-700 text-2xl">&times;</button>
         </div>
-        <div className="p-6 space-y-3">
+        <div className="p-6 space-y-3 overflow-y-auto min-h-0">
           {error && <p className="text-sm text-red-600 bg-red-50 p-2 rounded">{error}</p>}
           {[
             { label: 'Full Name *', key: 'name', placeholder: '' },
@@ -282,7 +284,7 @@ function CustomerFormModal({ customer, onClose, onSave }: { customer?: Customer;
             </div>
           ))}
         </div>
-        <div className="flex gap-3 p-6 border-t">
+        <div className="flex gap-3 px-6 py-4 border-t shrink-0">
           <button onClick={onClose} className="flex-1 py-2 border rounded-lg text-sm text-gray-600 hover:bg-gray-50">Cancel</button>
           <button onClick={handleSave} disabled={saving} className="flex-1 py-2 bg-red-700 text-white rounded-lg text-sm font-medium hover:bg-red-800 disabled:opacity-50">
             {saving ? 'Saving…' : isEdit ? 'Save Changes' : 'Add Customer'}

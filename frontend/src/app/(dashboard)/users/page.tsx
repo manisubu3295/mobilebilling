@@ -233,8 +233,8 @@ function AddUserModal({ onClose, onSave }: { onClose: () => void; onSave: () => 
     setForm((p) => ({ ...p, [k]: e.target.value }));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+      <div className="my-auto bg-white rounded-2xl shadow-2xl w-full max-w-md">
         <div className="flex items-center gap-2 p-6 border-b">
           <Shield className="h-5 w-5 text-red-700" />
           <h2 className="text-lg font-bold">Add User</h2>
@@ -304,8 +304,8 @@ function EditUserModal({ user, onClose, onSave }: { user: User; onClose: () => v
     setForm((p) => ({ ...p, [k]: e.target.value }));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+      <div className="my-auto bg-white rounded-2xl shadow-2xl w-full max-w-md">
         <div className="flex items-center gap-2 p-6 border-b">
           <Pencil className="h-5 w-5 text-red-700" />
           <h2 className="text-lg font-bold">Edit User</h2>
@@ -394,8 +394,8 @@ function ResetPasswordModal({ user, onClose }: { user: User; onClose: () => void
 
   if (tempPassword) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4">
+      <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+        <div className="my-auto bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4">
           <div className="text-center space-y-1">
             <p className="font-semibold text-gray-900">Temporary password for {user.name}</p>
             <p className="text-xs text-gray-500">Share this with them now — it won&apos;t be shown again.</p>
@@ -415,8 +415,8 @@ function ResetPasswordModal({ user, onClose }: { user: User; onClose: () => void
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+      <div className="my-auto bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4">
         <div className="flex items-center gap-2">
           <KeyRound className="h-5 w-5 text-red-700" />
           <h2 className="text-lg font-bold">Reset Password</h2>

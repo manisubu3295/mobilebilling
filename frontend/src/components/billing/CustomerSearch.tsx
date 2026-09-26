@@ -167,8 +167,8 @@ export function CustomerSearch({ selectedId, onSelect }: CustomerSearchProps) {
       )}
 
       {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="bg-white rounded-xl p-6 w-full max-w-sm shadow-xl space-y-4">
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+          <div className="my-auto bg-white rounded-xl p-6 w-full max-w-sm shadow-xl space-y-4">
             <h3 className="font-semibold text-lg">New Customer</h3>
             <input
               placeholder="Full Name *"

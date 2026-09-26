@@ -611,8 +611,8 @@ function CancelAmcModal({ warranty, onClose, onSaved }: { warranty: Warranty; on
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+      <div className="my-auto bg-white rounded-2xl shadow-2xl w-full max-w-sm">
         <div className="flex items-center justify-between p-6 border-b">
           <h2 className="text-lg font-bold">Cancel AMC</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-700 text-2xl">&times;</button>
@@ -655,8 +655,8 @@ function ReactivateAmcModal({ warranty, onClose, onSaved }: { warranty: Warranty
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+      <div className="my-auto bg-white rounded-2xl shadow-2xl w-full max-w-sm">
         <div className="flex items-center justify-between p-6 border-b">
           <h2 className="text-lg font-bold">Reactivate AMC</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-700 text-2xl">&times;</button>
@@ -699,8 +699,8 @@ function CancelJobModal({ job, onClose, onSaved }: { job: ServiceJob; onClose: (
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+      <div className="my-auto bg-white rounded-2xl shadow-2xl w-full max-w-sm">
         <div className="flex items-center justify-between p-6 border-b">
           <h2 className="text-lg font-bold">Cancel Service Job</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-700 text-2xl">&times;</button>
@@ -742,8 +742,8 @@ function RejectModal({ warranty, onClose, onSaved }: { warranty: Warranty; onClo
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+      <div className="my-auto bg-white rounded-2xl shadow-2xl w-full max-w-sm">
         <div className="flex items-center justify-between p-6 border-b">
           <h2 className="text-lg font-bold">Reject AMC Claim</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-700 text-2xl">&times;</button>
@@ -793,8 +793,8 @@ function ApproveModal({ warranty, onClose, onSaved }: { warranty: Warranty; onCl
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+      <div className="my-auto bg-white rounded-2xl shadow-2xl w-full max-w-sm">
         <div className="flex items-center justify-between p-6 border-b">
           <h2 className="text-lg font-bold">Approve AMC</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-700 text-2xl">&times;</button>
@@ -843,8 +843,8 @@ function AssignModal({ job, staff, onClose, onSaved }: { job: ServiceJob; staff:
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+      <div className="my-auto bg-white rounded-2xl shadow-2xl w-full max-w-sm">
         <div className="flex items-center justify-between p-6 border-b">
           <h2 className="text-lg font-bold">Assign Service Job</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-700 text-2xl">&times;</button>
@@ -891,8 +891,8 @@ function RescheduleModal({ job, onClose, onSaved }: { job: ServiceJob; onClose: 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+      <div className="my-auto bg-white rounded-2xl shadow-2xl w-full max-w-sm">
         <div className="flex items-center justify-between p-6 border-b">
           <h2 className="text-lg font-bold">Reschedule Service Job</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-700 text-2xl">&times;</button>

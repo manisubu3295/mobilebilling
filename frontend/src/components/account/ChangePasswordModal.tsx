@@ -40,8 +40,8 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
 
   if (done) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 text-center space-y-3">
+      <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+        <div className="my-auto bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 text-center space-y-3">
           <div className="mx-auto w-12 h-12 rounded-full bg-green-100 flex items-center justify-center">
             <CheckCircle className="h-7 w-7 text-green-700" />
           </div>
@@ -53,8 +53,8 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+      <div className="my-auto bg-white rounded-2xl shadow-2xl w-full max-w-sm">
         <div className="flex items-center gap-2 p-6 border-b">
           <KeyRound className="h-5 w-5 text-red-700" />
           <h2 className="text-lg font-bold">Change Password</h2>

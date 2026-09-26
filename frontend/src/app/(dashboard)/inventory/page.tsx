@@ -1026,8 +1026,8 @@ function QrLabelModal({ data, storeName, onClose }: { data: QrLabelData; storeNa
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
+      <div className="my-auto bg-white rounded-2xl shadow-2xl w-full max-w-sm">
         {/* Header */}
         <div className="flex items-center gap-2 p-5 border-b">
           <QrCode className="h-5 w-5 text-red-700" />
