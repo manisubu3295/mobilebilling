@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { termsLines } from '@/lib/print-a4';
 
 interface Invoice {
   invoiceNumber: string;
@@ -40,6 +41,7 @@ interface Invoice {
   qrPayload?: string;
   createdBy?: { name: string };
   gstApplied?: boolean; // undefined (older invoices) is treated as true
+  terms?: string | null;
 }
 
 const fmt = (v: string | number) =>
@@ -59,6 +61,7 @@ export function ThermalReceipt({ invoice }: { invoice: Invoice }) {
   const date = new Date(invoice.createdAt);
   const hasDiscount = parseFloat(invoice.discountAmount) > 0;
   const gstApplied = invoice.gstApplied !== false;
+  const terms = termsLines(invoice.terms);
 
   return (
     <>
@@ -191,11 +194,22 @@ export function ThermalReceipt({ invoice }: { invoice: Invoice }) {
           )}
         </div>
 
+        {terms.length > 0 && (
+          <div className="receipt-terms">
+            <div className="receipt-terms-title">Terms &amp; Conditions</div>
+            <ol>{terms.map((t, i) => <li key={i}>{t}</li>)}</ol>
+          </div>
+        )}
+
         {/* Footer */}
         <div className="receipt-footer">
           <div className="receipt-footer-line">✦ Thank you for your business ✦</div>
-          <div className="receipt-footer-note">Parts sold are non-returnable.</div>
-          <div className="receipt-footer-note">Warranty as per manufacturer terms.</div>
+          {terms.length === 0 && (
+            <>
+              <div className="receipt-footer-note">Parts sold are non-returnable.</div>
+              <div className="receipt-footer-note">Warranty as per manufacturer terms.</div>
+            </>
+          )}
           {invoice.createdBy && (
             <div className="receipt-served-by">Served by: <strong>{invoice.createdBy.name}</strong></div>
           )}
@@ -441,6 +455,9 @@ export function ThermalReceipt({ invoice }: { invoice: Invoice }) {
           margin-bottom: 4px;
         }
         .receipt-footer-note { color: #777; font-size: 10px; }
+        .receipt-terms { padding: 8px 14px; border-top: 1px dashed #ccc; font-size: 10px; color: #444; }
+        .receipt-terms-title { font-size: 8px; font-weight: 700; letter-spacing: 1px; color: #888; text-transform: uppercase; margin-bottom: 3px; }
+        .receipt-terms ol { padding-left: 16px; line-height: 1.45; }
         .receipt-served-by   { margin-top: 6px; font-size: 10px; color: #555; }
 
         /* ── Print overrides (80mm thermal) ───── */

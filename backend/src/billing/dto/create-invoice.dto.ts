@@ -106,6 +106,13 @@ export class CreateInvoiceDto {
   @IsString()
   notes?: string;
 
+  // Terms & Conditions for this bill. Left out = the Settings default for
+  // the bill's series; an empty string prints none.
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  terms?: string;
+
   // Required when discount > 15% - manager OTP verification token
   @IsOptional()
   @IsString()

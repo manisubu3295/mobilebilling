@@ -1,4 +1,4 @@
-import { IsArray, IsBoolean, IsDateString, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsDateString, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class QuotationItemDto {
@@ -33,6 +33,12 @@ export class CreateQuotationDto {
   @IsOptional()
   @IsString()
   notes?: string;
+
+  // Left out = the Settings default for quotations; empty prints none.
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  terms?: string;
 
   @IsOptional()
   @IsDateString()

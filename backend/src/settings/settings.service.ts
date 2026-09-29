@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { MasterPrismaService } from '../master-prisma/master-prisma.service';
 import { CONTINUOUS_FY, financialYear } from '../billing/bill-numbers';
+import { billTermsDefaults } from '../billing/bill-terms';
 
 // Counters whose "next number" the owner can set from Settings — e.g. to carry
 // on from the last number in their paper bill book.
@@ -28,8 +29,16 @@ export class SettingsService {
     logoUrl?: string | null;
     nextServiceLookaheadDays?: number;
     warrantyCardTerms?: string;
+    termsGstSales?: string;
+    termsSales?: string;
+    termsService?: string;
+    termsQuotation?: string;
   }) {
     return this.prisma.store.update({ where: { id: storeId }, data });
+  }
+
+  getBillTerms(storeId: string) {
+    return billTermsDefaults(this.prisma, storeId);
   }
 
   async getWebsite(accountId: string) {

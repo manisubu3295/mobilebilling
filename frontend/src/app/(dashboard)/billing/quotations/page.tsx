@@ -5,6 +5,7 @@ import { Plus, ClipboardList, Search, Trash2, ChevronRight } from 'lucide-react'
 import api from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 import { CustomerSearch } from '@/components/billing/CustomerSearch';
+import { BillTermsField, useBillTerms } from '@/components/billing/BillTerms';
 import { printReceipt, printQuotation } from '@/lib/print-receipt';
 
 interface Quotation {
@@ -20,6 +21,7 @@ interface Quotation {
   gstApplied: boolean;
   validUntil: string | null;
   notes: string | null;
+  terms?: string | null;
   createdAt: string;
   createdBy: { name: string };
   convertedInvoiceId: string | null;
@@ -193,6 +195,7 @@ function CreateQuotationModal({ onClose, onSave }: { onClose: () => void; onSave
   const [discountValue, setDiscountValue] = useState('');
   const [validUntil, setValidUntil] = useState('');
   const [notes, setNotes] = useState('');
+  const terms = useBillTerms('QUOTATION');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -251,6 +254,7 @@ function CreateQuotationModal({ onClose, onSave }: { onClose: () => void; onSave
         notes: notes || undefined,
         validUntil: validUntil || undefined,
         gstApplied,
+        ...(terms.loaded ? { terms: terms.value } : {}),
       });
       onSave();
     } catch (e: any) {
@@ -365,6 +369,8 @@ function CreateQuotationModal({ onClose, onSave }: { onClose: () => void; onSave
             rows={2}
             className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
           />
+
+          <BillTermsField value={terms.value} onChange={terms.onChange} loaded={terms.loaded} />
 
           <div className="border-t pt-3 space-y-1 text-sm">
             <div className="flex justify-between text-gray-600"><span>Subtotal</span><span>₹{subtotal.toFixed(2)}</span></div>

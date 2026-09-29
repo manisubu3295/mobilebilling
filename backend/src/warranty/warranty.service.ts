@@ -6,13 +6,14 @@ import { UpdateWarrantyDto } from './dto/update-warranty.dto';
 import { UpdateServiceJobDto } from './dto/update-service-job.dto';
 import { BillServiceJobDto } from './dto/bill-service-job.dto';
 import { AddServiceJobPartDto } from './dto/add-service-job-part.dto';
-import { CreateStandaloneWarrantyDto } from './dto/create-standalone-warranty.dto';
+import { CreateProductVisitDto, CreateStandaloneWarrantyDto } from './dto/create-standalone-warranty.dto';
 import {
   AdminCreateServiceJobDto, AdminUpdateServiceJobDto, ApproveServiceRequestDto, CreateServiceRequestDto, RejectServiceRequestDto,
 } from './dto/service-admin.dto';
 import { UpdateWarrantyCardDto } from './dto/warranty-card.dto';
 import { Role, ServiceFrequency, ServiceJobStatus, WarrantyStatus, AuditAction, InvoiceStatus, ProductType, NotificationType, BillType, BillSeries, ServiceCategory } from '@prisma/client';
 import { assignBillNo, nextInvoiceNumber } from '../billing/bill-numbers';
+import { resolveTerms } from '../billing/bill-terms';
 import { assignMissingCardNumbers } from '../customers/card-numbers';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
@@ -368,7 +369,21 @@ export class WarrantyService {
 
     const product = await this.prisma.product.findFirst({ where: { id: dto.productId, storeId } });
     if (!product) throw new NotFoundException('Product not found');
-    if (!product.requiresService) {
+
+    // From a product tagged on the customer: any product may go on an AMC,
+    // and a visit-only record already made for it becomes the AMC.
+    let visitOnlyId: string | null = null;
+    if (dto.customerProductId) {
+      const owned = await this._customerProduct(storeId, dto.customerProductId);
+      if (owned.customerId !== dto.customerId || owned.productId !== dto.productId) {
+        throw new BadRequestException('That product is not tagged on this customer');
+      }
+      const existing = await this.prisma.warranty.findFirst({
+        where: { customerProductId: owned.id, status: WarrantyStatus.ACTIVE },
+      });
+      if (existing?.serviceFrequency) throw new BadRequestException('This product already has an active AMC');
+      visitOnlyId = existing?.id ?? null;
+    } else if (!product.requiresService) {
       throw new BadRequestException(`"${product.name}" isn't set up for service tracking — enable "Requires service tracking" on it from Inventory first`);
     }
 
@@ -379,11 +394,21 @@ export class WarrantyService {
     const firstDueDate = dto.nextServiceDate ? new Date(dto.nextServiceDate) : addFrequency(startDate, serviceFrequency, customMonths);
 
     return this.prisma.$transaction(async (tx) => {
+      if (visitOnlyId) {
+        const warranty = await tx.warranty.update({
+          where: { id: visitOnlyId },
+          data: { warrantyPeriodMonths, serviceFrequency, frequencyMonths: customMonths, startDate, nextServiceDueAt: firstDueDate },
+          include: warrantyInclude,
+        });
+        await tx.serviceJob.create({ data: { warrantyId: warranty.id, storeId, dueDate: firstDueDate } });
+        return warranty;
+      }
       const warranty = await tx.warranty.create({
         data: {
           storeId,
           customerId: dto.customerId,
           productId: dto.productId,
+          customerProductId: dto.customerProductId ?? null,
           status: WarrantyStatus.ACTIVE,
           warrantyPeriodMonths,
           serviceFrequency,
@@ -398,6 +423,56 @@ export class WarrantyService {
       await tx.serviceJob.create({ data: { warrantyId: warranty.id, storeId, dueDate: firstDueDate } });
       return warranty;
     });
+  }
+
+  private async _customerProduct(storeId: string, id: string) {
+    const owned = await this.prisma.customerProduct.findFirst({ where: { id, storeId } });
+    if (!owned) throw new NotFoundException('Tagged product not found');
+    return owned;
+  }
+
+  // One service appointment for a tagged product. Visits hang off a warranty
+  // record, so the product gets a visit-only one (no frequency, no warranty
+  // period) the first time — or reuses its AMC if it has one. The visit is an
+  // extra, so closing it never books a follow-up.
+  async createProductVisit(storeId: string, userId: string, dto: CreateProductVisitDto) {
+    const owned = await this._customerProduct(storeId, dto.customerProductId);
+    if (dto.assignedToId) await this._assertTechnician(storeId, dto.assignedToId);
+
+    const job = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.warranty.findFirst({
+        where: { customerProductId: owned.id, status: WarrantyStatus.ACTIVE },
+        select: { id: true },
+      });
+      const warrantyId = existing?.id ?? (await tx.warranty.create({
+        data: {
+          storeId,
+          customerId: owned.customerId,
+          productId: owned.productId,
+          customerProductId: owned.id,
+          status: WarrantyStatus.ACTIVE,
+          approvedById: userId,
+          approvedAt: new Date(),
+          startDate: owned.purchaseDate,
+        },
+        select: { id: true },
+      })).id;
+      return tx.serviceJob.create({
+        data: {
+          warrantyId,
+          storeId,
+          dueDate: new Date(dto.dueDate),
+          isExtra: true,
+          serviceCategory: dto.serviceCategory ?? null,
+          ...(dto.assignedToId
+            ? { assignedToId: dto.assignedToId, assignedAt: new Date(), status: ServiceJobStatus.ASSIGNED }
+            : {}),
+        },
+        include: serviceJobInclude,
+      });
+    });
+    if (dto.assignedToId) await this._notifyAssigned(this.prisma, job);
+    return job;
   }
 
   // Bulk version of createStandaloneWarranty for onboarding an existing
@@ -912,6 +987,7 @@ export class WarrantyService {
       // System-generated service bill — same SERVICE series as bills entered
       // from the Service Bill screen.
       const bill = await assignBillNo(tx, storeId, BillSeries.SERVICE, new Date(), dto.billNo);
+      const terms = await resolveTerms(tx, storeId, BillSeries.SERVICE, dto.terms);
 
       const newInvoice = await tx.invoice.create({
         data: {
@@ -932,6 +1008,7 @@ export class WarrantyService {
           totalAmount: total,
           paidAmount: paidDecimal,
           notes: `Service visit charge (job ${jobId})`,
+          terms,
         },
       });
 

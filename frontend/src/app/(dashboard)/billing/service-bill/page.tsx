@@ -6,6 +6,7 @@ import { CalendarCheck, Plus, Printer, Trash2, Wrench } from 'lucide-react';
 import api from '@/lib/api';
 import { CustomerSearch } from '@/components/billing/CustomerSearch';
 import { RecentBills } from '@/components/billing/RecentBills';
+import { BillTermsField, useBillTerms } from '@/components/billing/BillTerms';
 import { SparePicker } from '@/components/service/SparePicker';
 import { printReceipt } from '@/lib/print-receipt';
 import { useAuthStore } from '@/store/auth.store';
@@ -116,6 +117,7 @@ function ServiceBillInner() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<any>(null);
+  const terms = useBillTerms('SERVICE');
 
   useEffect(() => {
     api.get<Staff[]>('/users/technicians')
@@ -190,7 +192,7 @@ function ServiceBillInner() {
   const reset = () => {
     setBillNo(''); setCategory('OUT_OF_WARRANTY'); setCustomerId(null); setTdsRaw(''); setTdsTreated('');
     setLines([]); setReinstallCharge(''); setServiceCharge(''); setGstApplied(false); setReceived('');
-    setNotes(''); setError(null); setCreated(null);
+    setNotes(''); setError(null); setCreated(null); terms.reset();
   };
 
   const removeJobPart = async (partId: string) => {
@@ -239,6 +241,7 @@ function ServiceBillInner() {
         customerId,
         gstApplied,
         notes: notes.trim() || undefined,
+        ...(terms.loaded ? { terms: terms.value } : {}),
         items: allLines.map((l) => l.skuId
           ? { skuId: l.skuId, quantity: l.quantity, unitPrice: l.unitPrice }
           : { description: l.description.trim(), quantity: l.quantity, unitPrice: l.unitPrice, taxRate: l.taxRate }),
@@ -269,6 +272,7 @@ function ServiceBillInner() {
         tdsRaw: tdsRaw.trim() || undefined,
         tdsTreated: tdsTreated.trim() || undefined,
         gstApplied,
+        ...(terms.loaded ? { terms: terms.value } : {}),
         extraLines: allLines.map((l) => ({ description: l.description.trim(), quantity: l.quantity, unitPrice: l.unitPrice, taxRate: l.taxRate })),
         payments: paid > 0 ? [{ mode: payMode, amount: Math.round(paid * 100) / 100 }] : [],
       });
@@ -524,6 +528,9 @@ function ServiceBillInner() {
             <Field label="Notes" className="mt-3">
               <input value={notes} onChange={(e) => setNotes(e.target.value)} className="input" />
             </Field>
+            <div className="mt-3">
+              <BillTermsField value={terms.value} onChange={terms.onChange} loaded={terms.loaded} />
+            </div>
           </section>
         </div>
 

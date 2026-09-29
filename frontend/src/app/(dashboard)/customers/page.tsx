@@ -258,10 +258,10 @@ function CustomerFormModal({ customer, onClose, onSave }: { customer?: Customer;
       return;
     }
     if (tags.length) {
-      const { saved, error: tagError } = await saveProductTags(customerId!, tags);
-      setTags((cur) => cur.filter((t) => !saved.includes(t.key)));
+      const { remaining, savedCount, error: tagError } = await saveProductTags(customerId!, tags);
+      setTags(remaining);
       if (tagError) {
-        setError(`Customer saved${saved.length ? ` with ${saved.length} product${saved.length === 1 ? '' : 's'}` : ''}. Remaining product not added: ${tagError}`);
+        setError(`Customer saved${savedCount ? ` with ${savedCount} product${savedCount === 1 ? '' : 's'}` : ''}. ${tagError}`);
         setSaving(false);
         return;
       }
@@ -312,7 +312,7 @@ function CustomerFormModal({ customer, onClose, onSave }: { customer?: Customer;
             <div className="border-t pt-4">
               <p className="text-sm font-semibold text-gray-800">Products they have</p>
               <p className="mb-2 text-xs text-gray-500">
-                For a purifier bought earlier or elsewhere: it gets a warranty / AMC record and goes on the service schedule.
+                Bought earlier or elsewhere, without a bill here. It shows in the customer&apos;s history; service can be scheduled now or later.
               </p>
               <ProductTagRows tags={tags} onChange={setTags} />
             </div>

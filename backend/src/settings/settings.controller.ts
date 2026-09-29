@@ -17,6 +17,11 @@ class UpdateStoreDto {
   @IsOptional() @IsString() @MaxLength(700_000) logoUrl?: string | null;
   @IsOptional() @IsInt() @Min(1) nextServiceLookaheadDays?: number;
   @IsOptional() @IsString() warrantyCardTerms?: string;
+  // Default Terms & Conditions per bill type, one condition per line.
+  @IsOptional() @IsString() @MaxLength(5000) termsGstSales?: string;
+  @IsOptional() @IsString() @MaxLength(5000) termsSales?: string;
+  @IsOptional() @IsString() @MaxLength(5000) termsService?: string;
+  @IsOptional() @IsString() @MaxLength(5000) termsQuotation?: string;
 }
 
 class UpdateSequencesDto {
@@ -49,6 +54,14 @@ export class SettingsController {
   @Roles(Role.SUPER_ADMIN)
   updateStore(@CurrentUser('storeId') storeId: string, @Body() dto: UpdateStoreDto) {
     return this.settingsService.updateStore(storeId, dto);
+  }
+
+  // The default terms each bill screen pre-fills — needed by everyone who
+  // makes bills or quotations, not just the owner.
+  @Get('bill-terms')
+  @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER, Role.BILLING_CLERK, Role.SERVICE_STAFF)
+  getBillTerms(@CurrentUser('storeId') storeId: string) {
+    return this.settingsService.getBillTerms(storeId);
   }
 
   @Get('website')

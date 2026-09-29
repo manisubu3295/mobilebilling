@@ -11,7 +11,7 @@ import {
 import { RescheduleServiceJobDto } from './dto/reschedule-service-job.dto';
 import { BillServiceJobDto } from './dto/bill-service-job.dto';
 import { AddServiceJobPartDto } from './dto/add-service-job-part.dto';
-import { CreateStandaloneWarrantyDto } from './dto/create-standalone-warranty.dto';
+import { CreateProductVisitDto, CreateStandaloneWarrantyDto } from './dto/create-standalone-warranty.dto';
 import { UpdateWarrantyCardDto } from './dto/warranty-card.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -122,6 +122,16 @@ export class WarrantyController {
     @CurrentUser('id') userId: string,
   ) {
     return this.warrantyService.createStandaloneWarranty(storeId, userId, dto);
+  }
+
+  @Post('product-visit')
+  @Roles(...ADMIN_ROLES)
+  createProductVisit(
+    @Body() dto: CreateProductVisitDto,
+    @CurrentUser('storeId') storeId: string,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.warrantyService.createProductVisit(storeId, userId, dto);
   }
 
   @Post('import')

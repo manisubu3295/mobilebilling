@@ -65,4 +65,10 @@ export class BillServiceJobDto {
   @IsOptional()
   @IsBoolean()
   gstApplied?: boolean;
+
+  // Left out = the Settings default for service bills; empty prints none.
+  @IsOptional()
+  @IsString()
+  @MaxLength(5000)
+  terms?: string;
 }

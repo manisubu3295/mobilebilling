@@ -5,6 +5,7 @@ import { CreateQuotationDto } from './dto/create-quotation.dto';
 import { ConvertQuotationDto } from './dto/convert-quotation.dto';
 import { AuditAction, BillType, InvoiceStatus, QuotationStatus, StockStatus } from '@prisma/client';
 import { assignBillNo, nextInvoiceNumber, seriesFor } from '../billing/bill-numbers';
+import { resolveTerms } from '../billing/bill-terms';
 import { Decimal } from '@prisma/client/runtime/library';
 
 const QUOTATION_PREFIX = 'QUO';
@@ -79,6 +80,7 @@ export class QuotationsService {
         taxAmount: taxTotal,
         totalAmount,
         notes: dto.notes || null,
+        terms: await resolveTerms(this.prisma, storeId, 'QUOTATION', dto.terms),
         validUntil: dto.validUntil ? new Date(dto.validUntil) : null,
         items: { create: itemRecords },
       },
@@ -127,7 +129,10 @@ export class QuotationsService {
 
     const invoice = await this.prisma.$transaction(async (tx) => {
       const invoiceNumber = await nextInvoiceNumber(tx, storeId);
-      const bill = await assignBillNo(tx, storeId, seriesFor(BillType.SALES, quotation.gstApplied), new Date());
+      const series = seriesFor(BillType.SALES, quotation.gstApplied);
+      const bill = await assignBillNo(tx, storeId, series, new Date());
+      // The bill carries the sales-bill terms, not the quotation's.
+      const terms = await resolveTerms(tx, storeId, series);
 
       const paidDecimal = new Decimal(dto.payments.reduce((s, p) => s + p.amount, 0));
       const invoiceStatus = paidDecimal.gte(quotation.totalAmount) ? InvoiceStatus.PAID : InvoiceStatus.PARTIALLY_PAID;
@@ -165,6 +170,7 @@ export class QuotationsService {
           totalAmount: quotation.totalAmount,
           paidAmount: paidDecimal,
           notes: quotation.notes,
+          terms,
           qrPayload,
         },
       });

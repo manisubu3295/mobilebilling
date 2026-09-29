@@ -11,6 +11,7 @@ import { PaymentQr } from '@/components/billing/PaymentQr';
 import { ThermalReceipt } from '@/components/billing/ThermalReceipt';
 import { CustomerSearch } from '@/components/billing/CustomerSearch';
 import { RecentBills } from '@/components/billing/RecentBills';
+import { BillTermsField, useBillTerms } from '@/components/billing/BillTerms';
 import { saveDraftInvoice } from '@/lib/offline-db';
 import { printReceipt } from '@/lib/print-receipt';
 import api from '@/lib/api';
@@ -34,6 +35,7 @@ export default function CheckoutPage() {
     return () => { window.removeEventListener('online', up); window.removeEventListener('offline', dn); };
   }, []);
 
+  const terms = useBillTerms(store.gstApplied ? 'GST_SALES' : 'SALES');
   const needsCustomerForService = store.items.some((i) => i.requiresService) && !store.customerId;
 
   const handleCheckout = useCallback(async () => {
@@ -57,6 +59,7 @@ export default function CheckoutPage() {
       discountValue: store.discountValue || undefined,
       notes: store.notes || undefined,
       gstApplied: store.gstApplied,
+      ...(terms.loaded ? { terms: terms.value } : {}),
     };
 
     if (!isOnline) {
@@ -75,12 +78,13 @@ export default function CheckoutPage() {
       const { data } = await api.post('/billing/invoices', payload);
       setCreatedInvoice(data);
       store.clearCart();
+      terms.reset();
     } catch (err: any) {
       setError(err.response?.data?.message || 'Failed to create invoice');
     } finally {
       setIsSubmitting(false);
     }
-  }, [store, isOnline, user]);
+  }, [store, isOnline, user, terms]);
 
   /* ── Receipt view ───────────────────────────────────────────────── */
   if (createdInvoice) {
@@ -160,6 +164,7 @@ export default function CheckoutPage() {
           <div className="p-3 space-y-3 lg:flex-1 lg:overflow-auto">
             <InvoiceSummary />
             <PaymentPanel />
+            <BillTermsField value={terms.value} onChange={terms.onChange} loaded={terms.loaded} />
           </div>
 
           {error && (

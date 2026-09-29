@@ -471,7 +471,8 @@ export default function ServiceAdminPage() {
                           <p className="font-medium text-gray-800">{a.product.name}</p>
                           <p className="mt-0.5 text-xs text-gray-500">
                             <span className={`mr-1.5 rounded-full px-1.5 py-0.5 font-medium ${AMC_STATUS_STYLE[a.status]}`}>{a.status.replace('_', ' ')}</span>
-                            {frequencyLabel(a.serviceFrequency, a.frequencyMonths)}
+                            {/* No frequency: a product the customer already had, booked for one-off visits (no AMC). */}
+                            {a.serviceFrequency ? frequencyLabel(a.serviceFrequency, a.frequencyMonths) : 'One-off visits (no AMC)'}
                             {warrantyEnd && ` · warranty till ${dateText(warrantyEnd.toISOString())}`}
                             {a.amcTo && ` · AMC till ${dateText(a.amcTo)}`}
                           </p>

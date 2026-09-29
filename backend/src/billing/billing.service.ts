@@ -10,6 +10,7 @@ import { Role, StockStatus, AuditAction, InvoiceStatus, ProductType, PaymentMode
 import { Decimal } from '@prisma/client/runtime/library';
 import { unitAllowsDecimal } from '../common/units';
 import { assignBillNo, assertBillNoFree, nextInvoiceNumber, seriesFor } from './bill-numbers';
+import { resolveTerms } from './bill-terms';
 
 const DISCOUNT_HARD_CAP = 15;
 export const SERVICE_CHARGE_PRODUCT_NAME = 'Service Visit Charge';
@@ -196,7 +197,9 @@ export class BillingService {
 
       // ── 4. Invoice number + printed bill number ───────────────────────────
       const invoiceNumber = await nextInvoiceNumber(tx, storeId);
-      const bill = await assignBillNo(tx, storeId, seriesFor(billType, gstApplied), new Date(), dto.billNo);
+      const series = seriesFor(billType, gstApplied);
+      const bill = await assignBillNo(tx, storeId, series, new Date(), dto.billNo);
+      const terms = await resolveTerms(tx, storeId, series, dto.terms);
 
       // ── 5. UPI QR payload ─────────────────────────────────────────────────
       const upiVpa = process.env.STORE_UPI_VPA || '';
@@ -231,6 +234,7 @@ export class BillingService {
           totalAmount,
           paidAmount: paidDecimal,
           notes: dto.notes || null,
+          terms,
           managerOverride: requiresOverride,
           overriddenById: requiresOverride ? userId : null,
           qrPayload,

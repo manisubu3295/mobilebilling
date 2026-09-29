@@ -4,8 +4,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  ArrowLeft, CalendarClock, ClipboardList, MapPin, MessageCircle, Pencil, Phone, Printer,
-  Receipt, ShieldCheck, ShoppingCart, Wrench,
+  ArrowLeft, CalendarClock, CalendarPlus, ClipboardList, MapPin, MessageCircle, Package, Pencil, Phone, Printer,
+  Receipt, ShieldCheck, ShoppingCart, Trash2, Wrench,
 } from 'lucide-react';
 import api from '@/lib/api';
 import { printReceipt } from '@/lib/print-receipt';
@@ -13,6 +13,8 @@ import { useBillingStore } from '@/store/billing.store';
 import { WarrantyCardModal } from '@/components/service/WarrantyCardModal';
 import { frequencyLabel } from '@/components/service/ServiceAdminModals';
 import { ProductTag, ProductTagRows, newProductTag, saveProductTags, useCanTagProducts } from '@/components/customers/ProductTagger';
+import { EditOwnedProductModal, OwnedProduct, ScheduleServiceModal } from '@/components/customers/OwnedProductModals';
+import { useAuthStore } from '@/store/auth.store';
 
 interface History {
   customer: {
@@ -25,12 +27,13 @@ interface History {
     revenueExGst: number; goodsCost: number; freePartsCost: number; staffExpenses: number; profit: number; costEstimated: boolean;
   };
   nextJob: { id: string; dueDate: string; status: string; product: string; technician: string | null } | null;
+  ownedProducts: OwnedProduct[];
   warranties: Array<{
-    id: string; product: string; status: string; startDate: string; warrantyPeriodMonths: number | null;
+    id: string; product: string; status: string; startDate: string; warrantyPeriodMonths: number | null; visitOnly?: boolean;
     serviceFrequency: string | null; frequencyMonths?: number | null; amcFrom: string | null; amcTo: string | null; nextServiceDueAt: string | null;
   }>;
   timeline: Array<{
-    kind: 'SALES_BILL' | 'SERVICE_BILL' | 'QUOTATION' | 'SERVICE_VISIT' | 'AMC';
+    kind: 'SALES_BILL' | 'SERVICE_BILL' | 'QUOTATION' | 'SERVICE_VISIT' | 'AMC' | 'OWNED_PRODUCT';
     date: string; id: string; title: string; billNo?: string | null; amount?: number; due?: number; status?: string;
     technician?: string | null; feedback?: string | null; parts?: string[]; billed?: boolean; gstApplied?: boolean;
   }>;
@@ -48,6 +51,7 @@ const KIND: Record<History['timeline'][number]['kind'], { label: string; icon: R
   QUOTATION: { label: 'Quotation', icon: ClipboardList, tone: 'bg-blue-50 text-blue-700' },
   SERVICE_VISIT: { label: 'Service visit', icon: Wrench, tone: 'bg-green-50 text-green-700' },
   AMC: { label: 'AMC / warranty', icon: ShieldCheck, tone: 'bg-indigo-50 text-indigo-700' },
+  OWNED_PRODUCT: { label: 'Purchased earlier', icon: Package, tone: 'bg-gray-100 text-gray-700' },
 };
 
 // One customer's whole relationship with the store: what we sold, services
@@ -62,6 +66,9 @@ export default function CustomerHistoryPage() {
   const [cardFor, setCardFor] = useState<string | null>(null);
   const [tagging, setTagging] = useState(false);
   const canTag = useCanTagProducts();
+  const serviceOn = !!useAuthStore((s) => s.account?.serviceModuleEnabled);
+  const [scheduleFor, setScheduleFor] = useState<OwnedProduct | null>(null);
+  const [editFor, setEditFor] = useState<OwnedProduct | null>(null);
   const [printing, setPrinting] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -93,10 +100,22 @@ export default function CustomerHistoryPage() {
     }
   };
 
+  const removeOwned = async (p: OwnedProduct) => {
+    const note = p.hasService ? ' Its scheduled service stays on the Service screen.' : '';
+    if (!window.confirm(`Remove ${p.product} from this customer's products?${note}`)) return;
+    try {
+      await api.delete(`/customers/${id}/products/${p.id}`);
+      load();
+    } catch (e: any) {
+      setError(e.response?.data?.message || 'Could not remove the product');
+    }
+  };
+
   if (error) return <div className="p-6 text-sm text-red-600">{error}</div>;
   if (!data) return <div className="p-6 text-sm text-gray-400">Loading…</div>;
 
   const { customer: c, summary: s } = data;
+  const amcs = data.warranties.filter((w) => !w.visitOnly);
   const profitPositive = s.profit >= 0;
 
   return (
@@ -207,11 +226,11 @@ export default function CustomerHistoryPage() {
           </section>
         </div>
 
-        {/* AMCs — and the products they own, which owners / managers can add */}
-        {(data.warranties.length > 0 || canTag) && (
+        {/* Products the customer already had (tagged, no bill here) */}
+        {(data.ownedProducts.length > 0 || canTag) && (
           <section className="rounded-xl border bg-white p-4">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-gray-800">Products &amp; Warranty / AMC</h2>
+              <h2 className="text-sm font-semibold text-gray-800">Products they have</h2>
               {canTag && (
                 <button
                   onClick={() => setTagging(true)}
@@ -221,11 +240,62 @@ export default function CustomerHistoryPage() {
                 </button>
               )}
             </div>
-            {data.warranties.length === 0 && (
-              <p className="text-sm text-gray-400">No products recorded yet — add the purifier(s) this customer already has.</p>
+            {data.ownedProducts.length === 0 && (
+              <p className="text-sm text-gray-400">None recorded — add what this customer bought earlier or elsewhere.</p>
             )}
             <div className="divide-y">
-              {data.warranties.map((w) => {
+              {data.ownedProducts.map((p) => (
+                <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-medium">
+                      {p.product}{p.quantity !== 1 && <span className="text-gray-500"> × {p.quantity}</span>}
+                      {p.brand && <span className="ml-1 text-xs text-gray-400">{p.brand}</span>}
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      Purchased {dateOf(p.purchaseDate)}
+                      {p.pricePaid != null && ` · ${money(p.pricePaid)}`}
+                      {p.serialNo && ` · S/N ${p.serialNo}`}
+                      {p.notes && ` · ${p.notes}`}
+                    </p>
+                    <p className="text-xs">
+                      {p.amc
+                        ? <span className="text-indigo-700">AMC · {frequencyLabel(p.amc.serviceFrequency, p.amc.frequencyMonths).toLowerCase()}</span>
+                        : null}
+                      {p.nextVisit
+                        ? <span className="text-green-700">{p.amc ? ' · ' : ''}Next visit {dateOf(p.nextVisit.dueDate)}{p.nextVisit.technician ? ` (${p.nextVisit.technician})` : ''}</span>
+                        : !p.amc && <span className="text-gray-400">No service scheduled</span>}
+                    </p>
+                  </div>
+                  {canTag && (
+                    <div className="flex items-center gap-1.5">
+                      {serviceOn && (
+                        <button
+                          onClick={() => setScheduleFor(p)}
+                          className="flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
+                        >
+                          <CalendarPlus className="h-3.5 w-3.5" /> Schedule service
+                        </button>
+                      )}
+                      <button onClick={() => setEditFor(p)} className="rounded-lg border p-1.5 text-gray-500 hover:bg-gray-50" title="Edit" aria-label={`Edit ${p.product}`}>
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button onClick={() => removeOwned(p)} className="rounded-lg border p-1.5 text-gray-500 hover:bg-gray-50 hover:text-red-600" title="Remove" aria-label={`Remove ${p.product}`}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Warranty / AMC records */}
+        {amcs.length > 0 && (
+          <section className="rounded-xl border bg-white p-4">
+            <h2 className="mb-3 text-sm font-semibold text-gray-800">Warranty / AMC</h2>
+            <div className="divide-y">
+              {amcs.map((w) => {
                 const until = w.warrantyPeriodMonths
                   ? new Date(new Date(w.startDate).setMonth(new Date(w.startDate).getMonth() + w.warrantyPeriodMonths))
                   : null;
@@ -327,6 +397,15 @@ export default function CustomerHistoryPage() {
 
       {cardFor && <WarrantyCardModal warrantyId={cardFor} onClose={() => setCardFor(null)} onSaved={load} />}
       {tagging && <AddProductsModal customerId={c.id} customerName={c.name} onClose={() => setTagging(false)} onSaved={() => { setTagging(false); load(); }} />}
+      {scheduleFor && (
+        <ScheduleServiceModal
+          customerId={c.id} customerName={c.name} item={scheduleFor}
+          onClose={() => setScheduleFor(null)} onSaved={() => { setScheduleFor(null); load(); }}
+        />
+      )}
+      {editFor && (
+        <EditOwnedProductModal customerId={c.id} item={editFor} onClose={() => setEditFor(null)} onSaved={() => { setEditFor(null); load(); }} />
+      )}
     </div>
   );
 }
@@ -350,7 +429,7 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-// Register products this customer already owns (warranty / AMC + service schedule).
+// Tag products this customer already has (no bill here); AMC optional.
 function AddProductsModal({ customerId, customerName, onClose, onSaved }: {
   customerId: string; customerName: string; onClose: () => void; onSaved: () => void;
 }) {
@@ -361,13 +440,13 @@ function AddProductsModal({ customerId, customerName, onClose, onSaved }: {
 
   const save = async () => {
     setError('');
-    if (!tags.length) { onClose(); return; }
+    if (!tags.length) { anySaved ? onSaved() : onClose(); return; }
     if (tags.some((t) => !t.productId)) { setError('Select a product for each row, or remove the empty row.'); return; }
     setSaving(true);
-    const { saved, error: tagError } = await saveProductTags(customerId, tags);
+    const { remaining, savedCount, error: tagError } = await saveProductTags(customerId, tags);
     setSaving(false);
-    if (saved.length) setAnySaved(true);
-    setTags((cur) => cur.filter((t) => !saved.includes(t.key)));
+    if (savedCount || remaining.some((t) => t.savedId)) setAnySaved(true);
+    setTags(remaining);
     if (tagError) { setError(tagError); return; }
     onSaved();
   };
@@ -380,7 +459,7 @@ function AddProductsModal({ customerId, customerName, onClose, onSaved }: {
         <div className="flex items-center gap-2 border-b px-5 py-4 shrink-0">
           <ShieldCheck className="h-5 w-5 text-red-700" />
           <div className="min-w-0">
-            <h2 className="font-bold">Add products</h2>
+            <h2 className="font-bold">Products they have</h2>
             <p className="truncate text-xs text-gray-500">{customerName}</p>
           </div>
           <button onClick={close} aria-label="Close" className="ml-auto text-2xl text-gray-400 hover:text-gray-700">&times;</button>

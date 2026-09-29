@@ -172,6 +172,12 @@ model Store {
   // Customer-care terms printed on the warranty card (the client's card has
   // a Tamil block here). Plain text, one line per row.
   warrantyCardTerms String? @map("warranty_card_terms")
+  // Default Terms & Conditions printed on each kind of bill (one condition
+  // per line). Copied onto the bill when it's made, where it can be edited.
+  termsGstSales  String? @map("terms_gst_sales")
+  termsSales     String? @map("terms_sales")
+  termsService   String? @map("terms_service")
+  termsQuotation String? @map("terms_quotation")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
@@ -190,6 +196,7 @@ model Store {
   websiteProducts      WebsiteProduct[]
   websiteCategories    WebsiteCategory[]
   leads                Lead[]
+  customerProducts     CustomerProduct[]
 
   @@map("stores")
 }
@@ -298,8 +305,9 @@ model Product {
   createdAt        DateTime    @default(now()) @map("created_at")
   updatedAt        DateTime    @updatedAt @map("updated_at")
 
-  skus       SKU[]
-  warranties Warranty[]
+  skus             SKU[]
+  warranties       Warranty[]
+  customerProducts CustomerProduct[]
 
   @@index([storeId])
   @@index([partNumber])
@@ -407,12 +415,40 @@ model Customer {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  invoices   Invoice[]
-  warranties Warranty[]
-  quotations Quotation[]
+  invoices         Invoice[]
+  warranties       Warranty[]
+  quotations       Quotation[]
+  customerProducts CustomerProduct[]
 
   @@index([phone])
   @@map("customers")
+}
+
+// A product the customer already has that wasn't sold on a bill here (bought
+// before this system, or elsewhere). Shows in the customer's history; a
+// service visit or AMC can be scheduled against it later.
+model CustomerProduct {
+  id           String   @id @default(cuid())
+  storeId      String   @map("store_id")
+  store        Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  customerId   String   @map("customer_id")
+  customer     Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  productId    String   @map("product_id")
+  product      Product  @relation(fields: [productId], references: [id])
+  quantity     Decimal  @default(1) @db.Decimal(10, 3)
+  purchaseDate DateTime @map("purchase_date")
+  pricePaid    Decimal? @map("price_paid") @db.Decimal(10, 2)
+  serialNo     String?  @map("serial_no")
+  notes        String?
+  createdById  String?  @map("created_by_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  warranties Warranty[]
+
+  @@index([customerId])
+  @@index([storeId])
+  @@map("customer_products")
 }
 
 // ─── Invoices & Payments ──────────────────────────────────────────────────────
@@ -448,6 +484,9 @@ model Invoice {
   totalAmount    Decimal       @map("total_amount") @db.Decimal(10, 2)
   paidAmount     Decimal       @default(0) @map("paid_amount") @db.Decimal(10, 2)
   notes          String?
+  // Terms & Conditions printed on this bill — the store's default for the
+  // bill type at the time, possibly edited for this one bill.
+  terms          String?
   managerOverride Boolean      @default(false) @map("manager_override")
   overriddenById  String?      @map("overridden_by_id")
   qrPayload      String?       @map("qr_payload")
@@ -548,6 +587,11 @@ model Warranty {
   invoiceItem          InvoiceItem?      @relation(fields: [invoiceItemId], references: [id])
   productId            String            @map("product_id")
   product              Product           @relation(fields: [productId], references: [id])
+  // Set when scheduled from a product the customer already owned (tagged on
+  // the customer, no bill here). With no serviceFrequency it only holds
+  // one-off visits; starting an AMC sets the frequency on the same record.
+  customerProductId    String?           @map("customer_product_id")
+  customerProduct      CustomerProduct?  @relation(fields: [customerProductId], references: [id], onDelete: SetNull)
   status               WarrantyStatus    @default(PENDING_APPROVAL)
   warrantyPeriodMonths Int?              @map("warranty_period_months")
   serviceFrequency     ServiceFrequency? @map("service_frequency")
@@ -584,6 +628,7 @@ model Warranty {
 
   @@index([storeId, status])
   @@index([customerId])
+  @@index([customerProductId])
   @@map("warranties")
 }
 
@@ -704,6 +749,7 @@ model Quotation {
   taxAmount          Decimal         @db.Decimal(10, 2) @map("tax_amount")
   totalAmount        Decimal         @db.Decimal(10, 2) @map("total_amount")
   notes              String?
+  terms              String?
   validUntil         DateTime?       @map("valid_until")
   convertedInvoiceId String?         @unique @map("converted_invoice_id")
   convertedInvoice   Invoice?        @relation(fields: [convertedInvoiceId], references: [id])

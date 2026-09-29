@@ -1,5 +1,10 @@
 import type { PrintInvoice } from './print-receipt';
 
+// Terms & Conditions saved on a bill, one condition per line.
+export function termsLines(terms?: string | null): string[] {
+  return (terms ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+}
+
 // A4 bill layouts modelled on the client's own paper/Excel formats:
 //  - GST tax invoice  → "GST BILL AYYAMPETTAI GH.pdf" (HSN column, CGST/SGST split)
 //  - service bill     → the technician's bill book (service-type tick boxes, TDS)
@@ -99,6 +104,9 @@ const A4_CSS = `
   .trow.grand { border-top: 2px solid #111827; margin-top: 4px; padding-top: 7px; font-size: 13pt; font-weight: 800; color: #b91c1c; }
   .trow.due { color: #b91c1c; font-weight: 700; }
   .sign { display: flex; justify-content: space-between; margin-top: 26mm; }
+  .sign.tight { margin-top: 18mm; }
+  .terms { margin-top: 12px; border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 12px; page-break-inside: avoid; }
+  .terms ol { padding-left: 18px; font-size: 9pt; color: #374151; line-height: 1.5; }
   .sign div { width: 42%; border-top: 1px solid #9ca3af; padding-top: 5px; font-size: 9pt; color: #4b5563; text-align: center; }
   .foot { margin-top: 10px; text-align: center; font-size: 8.5pt; color: #9ca3af; }
 `;
@@ -156,6 +164,7 @@ export function buildA4InvoiceHtml(invoice: PrintInvoice): string {
   const billNo = invoice.billNo || invoice.invoiceNumber;
   const store = invoice.store;
   const customer = invoice.customer;
+  const terms = termsLines(invoice.terms);
 
   const igst = isInterState(store.gstNumber, customer?.gstin);
   // Tax lines per GST rate: IGST in full, or CGST/SGST half each.
@@ -278,7 +287,9 @@ export function buildA4InvoiceHtml(invoice: PrintInvoice): string {
     </div>
   </div>
 
-  <div class="sign">
+  ${terms.length ? `<div class="terms"><div class="label">Terms &amp; Conditions</div><ol>${terms.map((t) => `<li>${esc(t)}</li>`).join('')}</ol></div>` : ''}
+
+  <div class="sign${terms.length ? ' tight' : ''}">
     <div>Customer signature</div>
     <div>For ${esc(store.name)}</div>
   </div>

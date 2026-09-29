@@ -1,5 +1,5 @@
 import { openPrintPreview } from '@/store/print.store';
-import { buildA4InvoiceHtml } from './print-a4';
+import { buildA4InvoiceHtml, termsLines } from './print-a4';
 
 export interface PrintInvoice {
   invoiceNumber: string;
@@ -46,6 +46,7 @@ export interface PrintInvoice {
   qrPayload?: string | null;
   createdBy?: { name: string } | null;
   gstApplied?: boolean; // undefined (older invoices) is treated as true
+  terms?: string | null;
 }
 
 const PAYMENT_LABELS: Record<string, string> = {
@@ -202,10 +203,18 @@ const RECEIPT_CSS = `
   .footer-line { font-weight: 700; color: #7f1d1d; font-size: 10px; margin-bottom: 3px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .footer-note { color: #777; font-size: 8px; }
   .served-by   { margin-top: 4px; font-size: 8px; }
+  .terms { padding: 5px 10px; border-bottom: 1px dashed #bbb; }
+  .terms ol { padding-left: 14px; font-size: 8.5px; color: #333; line-height: 1.45; }
   hr.dash { border: none; border-top: 1px dashed #bbb; margin: 0; }
   @page { margin: 0; size: 80mm auto; }
   @media print { body { width: 72mm; } }
 `;
+
+function termsBlockHtml(terms?: string | null): string {
+  const lines = termsLines(terms);
+  if (!lines.length) return '';
+  return `<div class="terms"><div class="section-title">Terms &amp; Conditions</div><ol>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ol></div>`;
+}
 
 function buildHtml(invoice: PrintInvoice): string {
   const date = new Date(invoice.createdAt);
@@ -301,10 +310,12 @@ function buildHtml(invoice: PrintInvoice): string {
     ${balanceHtml}
   </div>
 
+  ${termsBlockHtml(invoice.terms)}
+
   <div class="footer">
     <div class="footer-line">&#10022; Thank you for your business &#10022;</div>
-    <div class="footer-note">Parts sold are non-returnable.</div>
-    <div class="footer-note">Warranty as per manufacturer terms.</div>
+    ${termsLines(invoice.terms).length === 0 ? `<div class="footer-note">Parts sold are non-returnable.</div>
+    <div class="footer-note">Warranty as per manufacturer terms.</div>` : ''}
     ${invoice.createdBy ? `<div class="served-by">Served by: <strong>${esc(invoice.createdBy.name)}</strong></div>` : ''}
   </div>
 
@@ -329,6 +340,7 @@ export interface PrintQuotation {
   createdAt: string;
   validUntil?: string | null;
   notes?: string | null;
+  terms?: string | null;
   store: { name: string; address?: string | null; phone?: string | null; gstNumber?: string | null };
   customer?: { name?: string | null; phone?: string | null; email?: string | null; address?: string | null; gstin?: string | null } | null;
   items: Array<{
@@ -411,6 +423,8 @@ function buildQuotationHtml(quotation: PrintQuotation): string {
   </div>
 
   ${quotation.notes ? `<div class="payments"><div class="section-title">Notes</div><div class="customer-detail">${esc(quotation.notes)}</div></div>` : ''}
+
+  ${termsBlockHtml(quotation.terms)}
 
   <div class="footer">
     <div class="footer-line">This is a quotation, not a tax invoice</div>

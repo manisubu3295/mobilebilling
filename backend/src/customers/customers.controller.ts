@@ -4,6 +4,7 @@ import {
   Post,
   Put,
   Patch,
+  Delete,
   Body,
   Param,
   Query,
@@ -11,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { CustomersService } from './customers.service';
 import { CreateCustomerDto } from './dto/create-customer.dto';
+import { CreateCustomerProductDto, UpdateCustomerProductDto } from './dto/customer-product.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -50,6 +52,30 @@ export class CustomersController {
   @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER, Role.BILLING_CLERK)
   history(@Param('id') id: string) {
     return this.customersService.history(id);
+  }
+
+  // Products the customer already has, recorded without a bill.
+  @Post(':id/products')
+  @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER)
+  addProduct(@Param('id') id: string, @Body() dto: CreateCustomerProductDto, @CurrentUser() user: any) {
+    return this.customersService.addProduct(id, user.storeId, user.id, dto);
+  }
+
+  @Patch(':id/products/:productId')
+  @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER)
+  updateProduct(
+    @Param('id') id: string,
+    @Param('productId') productId: string,
+    @Body() dto: UpdateCustomerProductDto,
+    @CurrentUser('storeId') storeId: string,
+  ) {
+    return this.customersService.updateProduct(id, productId, storeId, dto);
+  }
+
+  @Delete(':id/products/:productId')
+  @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER)
+  removeProduct(@Param('id') id: string, @Param('productId') productId: string, @CurrentUser('storeId') storeId: string) {
+    return this.customersService.removeProduct(id, productId, storeId);
   }
 
   @Get(':id')

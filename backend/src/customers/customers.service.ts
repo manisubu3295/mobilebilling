@@ -1,8 +1,13 @@
-import { Injectable, ConflictException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCustomerDto } from './dto/create-customer.dto';
+import { CreateCustomerProductDto, UpdateCustomerProductDto } from './dto/customer-product.dto';
 import { PrismaClient } from '@prisma/client';
 import { assignMissingCardNumbers, nextCardNo } from './card-numbers';
+
+// Holds one-off visits for a tagged product — not an AMC (no service cycle).
+const isVisitOnly = (w: { customerProductId: string | null; serviceFrequency: unknown }) =>
+  !!w.customerProductId && !w.serviceFrequency;
 
 // Empty string from a form means "no card number", not a duplicate "" value.
 function normalizeCardNo<T extends { cardNo?: string | null }>(dto: T): T {
@@ -98,13 +103,73 @@ export class CustomersService {
     return this.prisma.customer.update({ where: { id }, data: { isActive: !customer.isActive } });
   }
 
+  // ── Products the customer already has (no bill here) ─────────────────────
+
+  async addProduct(customerId: string, storeId: string, userId: string, dto: CreateCustomerProductDto) {
+    const customer = await this.prisma.customer.findUnique({ where: { id: customerId }, select: { id: true } });
+    if (!customer) throw new NotFoundException('Customer not found');
+    await this.assertProduct(storeId, dto.productId);
+    return this.prisma.customerProduct.create({
+      data: {
+        storeId,
+        customerId,
+        productId: dto.productId,
+        purchaseDate: dto.purchaseDate ? new Date(dto.purchaseDate) : new Date(),
+        quantity: dto.quantity ?? 1,
+        pricePaid: dto.pricePaid ?? null,
+        serialNo: dto.serialNo?.trim() || null,
+        notes: dto.notes?.trim() || null,
+        createdById: userId,
+      },
+      include: { product: { select: { id: true, name: true, brand: true } } },
+    });
+  }
+
+  async updateProduct(customerId: string, id: string, storeId: string, dto: UpdateCustomerProductDto) {
+    const owned = await this.prisma.customerProduct.findFirst({
+      where: { id, customerId, storeId },
+      include: { _count: { select: { warranties: true } } },
+    });
+    if (!owned) throw new NotFoundException('Tagged product not found');
+    if (dto.productId && dto.productId !== owned.productId) {
+      // Its AMC / visits are for the product as recorded.
+      if (owned._count.warranties > 0) throw new BadRequestException('This product already has service scheduled — the product can\'t be changed');
+      await this.assertProduct(storeId, dto.productId);
+    }
+    return this.prisma.customerProduct.update({
+      where: { id },
+      data: {
+        ...(dto.productId ? { productId: dto.productId } : {}),
+        ...(dto.purchaseDate ? { purchaseDate: new Date(dto.purchaseDate) } : {}),
+        ...(dto.quantity !== undefined ? { quantity: dto.quantity } : {}),
+        ...(dto.pricePaid !== undefined ? { pricePaid: dto.pricePaid } : {}),
+        ...(dto.serialNo !== undefined ? { serialNo: dto.serialNo.trim() || null } : {}),
+        ...(dto.notes !== undefined ? { notes: dto.notes.trim() || null } : {}),
+      },
+      include: { product: { select: { id: true, name: true, brand: true } } },
+    });
+  }
+
+  // Any AMC / visits already made for it stay, just no longer linked.
+  async removeProduct(customerId: string, id: string, storeId: string) {
+    const owned = await this.prisma.customerProduct.findFirst({ where: { id, customerId, storeId }, select: { id: true } });
+    if (!owned) throw new NotFoundException('Tagged product not found');
+    await this.prisma.customerProduct.delete({ where: { id } });
+    return { ok: true };
+  }
+
+  private async assertProduct(storeId: string, productId: string) {
+    const product = await this.prisma.product.findFirst({ where: { id: productId, storeId }, select: { id: true } });
+    if (!product) throw new NotFoundException('Product not found');
+  }
+
   // Everything about one customer for the Customer page: profile, business
   // summary (incl. profit/loss), next service visit, AMCs and a timeline.
   async history(id: string) {
     const customer = await this.prisma.customer.findUnique({ where: { id } });
     if (!customer) throw new NotFoundException('Customer not found');
 
-    const [invoices, quotations, warranties] = await Promise.all([
+    const [invoices, quotations, warranties, owned] = await Promise.all([
       this.prisma.invoice.findMany({
         where: { customerId: id },
         orderBy: { createdAt: 'desc' },
@@ -128,6 +193,11 @@ export class CustomersService {
             },
           },
         },
+      }),
+      this.prisma.customerProduct.findMany({
+        where: { customerId: id },
+        orderBy: { purchaseDate: 'desc' },
+        include: { product: { select: { id: true, name: true, brand: true } } },
       }),
     ]);
 
@@ -186,8 +256,15 @@ export class CustomersService {
         parts: j.parts.map((p) => `${p.sku.product.name} × ${num(p.quantity)}`),
         billNo: j.invoice?.billNo ?? null, billed: !!j.invoiceId,
       })),
-      ...warranties.map((w) => ({
+      // A visit-only record (one-off visit for a tagged product) isn't an AMC;
+      // its visits show on their own.
+      ...warranties.filter((w) => !isVisitOnly(w)).map((w) => ({
         kind: 'AMC', date: w.createdAt, id: w.id, title: w.product.name, status: w.status,
+      })),
+      ...owned.map((p) => ({
+        kind: 'OWNED_PRODUCT', date: p.purchaseDate, id: p.id,
+        title: p.product.name + (num(p.quantity) !== 1 ? ` × ${num(p.quantity)}` : ''),
+        ...(p.pricePaid != null ? { amount: round(num(p.pricePaid)) } : {}),
       })),
     ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
@@ -213,8 +290,30 @@ export class CustomersService {
         id: nextJob.id, dueDate: nextJob.dueDate, status: nextJob.status,
         product: nextJob.productName, technician: nextJob.assignedTo?.name ?? null,
       },
+      // Products the customer already had (tagged, no bill here) and the
+      // service set up for each: its AMC, or its open one-off visits.
+      ownedProducts: owned.map((p) => {
+        const linked = warranties.filter((w) => w.customerProductId === p.id && w.status === 'ACTIVE');
+        const amc = linked.find((w) => !isVisitOnly(w)) ?? null;
+        const openVisits = linked
+          .flatMap((w) => w.serviceJobs)
+          .filter((j) => openStatuses.includes(j.status))
+          .sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
+        return {
+          id: p.id, productId: p.product.id, product: p.product.name, brand: p.product.brand,
+          purchaseDate: p.purchaseDate, quantity: num(p.quantity),
+          pricePaid: p.pricePaid == null ? null : round(num(p.pricePaid)),
+          serialNo: p.serialNo, notes: p.notes,
+          hasService: linked.length > 0,
+          amc: amc && { id: amc.id, serviceFrequency: amc.serviceFrequency, frequencyMonths: amc.frequencyMonths },
+          nextVisit: openVisits[0]
+            ? { id: openVisits[0].id, dueDate: openVisits[0].dueDate, technician: openVisits[0].assignedTo?.name ?? null }
+            : null,
+        };
+      }),
       warranties: warranties.map((w) => ({
         id: w.id, product: w.product.name, status: w.status, startDate: w.startDate,
+        visitOnly: isVisitOnly(w),
         warrantyPeriodMonths: w.warrantyPeriodMonths, serviceFrequency: w.serviceFrequency, frequencyMonths: w.frequencyMonths,
         amcFrom: w.amcFrom, amcTo: w.amcTo, nextServiceDueAt: w.nextServiceDueAt,
         // Every visit on this AMC, newest first, for the service drill-downs.

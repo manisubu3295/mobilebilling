@@ -1,5 +1,5 @@
 import { IsDateString, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
-import { ServiceFrequency } from '@prisma/client';
+import { ServiceCategory, ServiceFrequency } from '@prisma/client';
 
 // Registers an AMC/warranty directly against a customer + product, with no
 // sale/invoice involved — for a pre-existing customer (bought elsewhere, or
@@ -39,4 +39,29 @@ export class CreateStandaloneWarrantyDto {
   @IsOptional()
   @IsDateString()
   nextServiceDate?: string;
+
+  // Starting the AMC from a product tagged on the customer. The product
+  // then needn't be marked "Requires service tracking".
+  @IsOptional()
+  @IsString()
+  customerProductId?: string;
+}
+
+// A single service appointment for a product the customer already has —
+// no AMC, nothing repeats after it.
+export class CreateProductVisitDto {
+  @IsString()
+  @IsNotEmpty()
+  customerProductId: string;
+
+  @IsDateString()
+  dueDate: string;
+
+  @IsOptional()
+  @IsString()
+  assignedToId?: string;
+
+  @IsOptional()
+  @IsEnum(ServiceCategory)
+  serviceCategory?: ServiceCategory;
 }
