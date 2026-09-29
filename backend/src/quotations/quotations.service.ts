@@ -3,7 +3,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { BillingService } from '../billing/billing.service';
 import { CreateQuotationDto } from './dto/create-quotation.dto';
 import { ConvertQuotationDto } from './dto/convert-quotation.dto';
-import { AuditAction, BillType, InvoiceStatus, QuotationStatus, StockStatus } from '@prisma/client';
+import { AuditAction, BillType, InvoiceStatus, QuotationStatus, StockMovementType, StockStatus } from '@prisma/client';
+import { recordMovement } from '../inventory/stock-movements';
 import { assignBillNo, nextInvoiceNumber, seriesFor } from '../billing/bill-numbers';
 import { resolveTerms } from '../billing/bill-terms';
 import { Decimal } from '@prisma/client/runtime/library';
@@ -200,6 +201,10 @@ export class QuotationsService {
             data: { status: StockStatus.SOLD, soldAt: new Date(), invoiceItemId: invoiceItem.id },
           });
         }
+        await recordMovement(tx, {
+          storeId, skuId: item.skuId, type: StockMovementType.SALE, quantity: item.quantity.neg(),
+          reference: bill.billNo, invoiceId: newInvoice.id, userId,
+        });
 
         if (item.sku.product.requiresService && quotation.customerId) {
           await tx.warranty.create({

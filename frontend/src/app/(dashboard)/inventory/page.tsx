@@ -1,12 +1,17 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { Plus, AlertTriangle, Package, Search, ChevronDown, ChevronRight, Tag, QrCode, Printer, ArrowUpDown, Pencil, Power } from 'lucide-react';
+import { Plus, AlertTriangle, Package, Search, ChevronDown, ChevronRight, Tag, QrCode, Printer, ArrowUpDown, Pencil, Power, History, PackagePlus } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { QRCodeSVG } from 'qrcode.react';
 import QRCode from 'qrcode';
 import { openPrintPreview } from '@/store/print.store';
 import api from '@/lib/api';
 import { ExportImportModal } from '@/components/inventory/ExportImportModal';
+import { PurchaseModal } from '@/components/inventory/PurchaseModal';
+import { StockAdjustModal } from '@/components/inventory/StockAdjustModal';
+import { PurchasesPanel } from '@/components/inventory/PurchasesPanel';
+import { SuppliersPanel } from '@/components/inventory/SuppliersPanel';
 import { useAuthStore } from '@/store/auth.store';
 import { unitAllowsDecimal } from '@/lib/units';
 
@@ -79,8 +84,14 @@ export default function InventoryPage() {
   const [showAddStock, setShowAddStock] = useState<SelectedSku | null>(null);
   const [showQrLabel, setShowQrLabel] = useState<QrLabelData | null>(null);
   const [showExportImport, setShowExportImport] = useState(false);
-  const [activeTab, setActiveTab] = useState<'products' | 'alerts'>('products');
+  const [activeTab, setActiveTab] = useState<'products' | 'alerts' | 'purchases' | 'suppliers'>('products');
   const { user } = useAuthStore();
+  const router = useRouter();
+  const canStock = ['SUPER_ADMIN', 'STORE_MANAGER', 'INVENTORY_MANAGER'].includes(user?.role ?? '');
+  const isAdmin = ['SUPER_ADMIN', 'STORE_MANAGER'].includes(user?.role ?? '');
+  // Stock In form; opened from a variant's "+ Stock" it starts with that item.
+  const [purchasing, setPurchasing] = useState<false | { skuId?: string }>(false);
+  const [adjusting, setAdjusting] = useState<{ sku: { id: string; variantName: string; unit: string; isSerialized: boolean; stock: number }; productName: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -124,6 +135,15 @@ export default function InventoryPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {canStock && (
+            <button aria-label="Stock In / Purchase"
+              onClick={() => setPurchasing({})}
+              className="flex items-center gap-2 px-3 py-2 border border-red-300 text-red-700 rounded-lg text-sm font-medium hover:bg-red-50"
+            >
+              <PackagePlus className="h-4 w-4" />
+              <span className="hidden sm:inline">Stock In</span>
+            </button>
+          )}
           <button aria-label="Export / Import"
             onClick={() => setShowExportImport(true)}
             className="flex items-center gap-2 px-3 py-2 border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50"
@@ -141,16 +161,16 @@ export default function InventoryPage() {
       </div>
 
       {/* Tabs */}
-      <div className="bg-white border-b px-4 sm:px-6 flex gap-4">
-        {(['products', 'alerts'] as const).map((t) => (
+      <div className="bg-white border-b px-4 sm:px-6 flex gap-4 overflow-x-auto">
+        {(canStock ? (['products', 'alerts', 'purchases', 'suppliers'] as const) : (['products', 'alerts'] as const)).map((t) => (
           <button
             key={t}
             onClick={() => setActiveTab(t)}
-            className={`py-3 text-sm font-medium border-b-2 transition-colors ${
+            className={`shrink-0 py-3 text-sm font-medium border-b-2 transition-colors ${
               activeTab === t ? 'border-red-700 text-red-700' : 'border-transparent text-gray-500 hover:text-gray-900'
             }`}
           >
-            {t === 'products' ? 'Products & Stock' : (
+            {t === 'products' ? 'Products & Stock' : t === 'purchases' ? 'Purchases' : t === 'suppliers' ? 'Suppliers' : (
               <span className="flex items-center gap-1.5">
                 Low Stock Alerts
                 {alerts.length > 0 && (
@@ -165,7 +185,11 @@ export default function InventoryPage() {
       </div>
 
       <div className="flex-1 overflow-auto p-4 sm:p-6">
-        {activeTab === 'products' ? (
+        {activeTab === 'purchases' ? (
+          <PurchasesPanel canCancel={isAdmin} onChanged={load} />
+        ) : activeTab === 'suppliers' ? (
+          <SuppliersPanel canDelete={isAdmin} />
+        ) : activeTab === 'products' ? (
           <>
             <div className="relative mb-4">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
@@ -233,6 +257,16 @@ export default function InventoryPage() {
                             </>
                           )}
                         </div>
+                        {!isService && (
+                          <button
+                            onClick={() => router.push(`/inventory/${product.id}`)}
+                            className="p-1.5 text-gray-400 hover:text-red-700 hover:bg-red-50 rounded-lg shrink-0"
+                            title="Stock history"
+                            aria-label={`Stock history of ${product.name}`}
+                          >
+                            <History className="h-4 w-4" />
+                          </button>
+                        )}
                         <button
                           onClick={() => setEditingProduct(product)}
                           className="p-1.5 text-gray-400 hover:text-red-700 hover:bg-red-50 rounded-lg shrink-0"
@@ -285,15 +319,26 @@ export default function InventoryPage() {
                                   </button>
                                   {!isService && (
                                     <button
-                                      onClick={() => setShowAddStock({
-                                        id: sku.id,
-                                        isSerialized: sku.isSerialized,
-                                        variantName: sku.variantName,
-                                        unit: sku.unit,
-                                      })}
+                                      onClick={() => (canStock
+                                        ? setPurchasing({ skuId: sku.id })
+                                        : setShowAddStock({
+                                            id: sku.id,
+                                            isSerialized: sku.isSerialized,
+                                            variantName: sku.variantName,
+                                            unit: sku.unit,
+                                          }))}
                                       className="px-2.5 py-1 border border-red-300 text-red-700 text-xs rounded-lg hover:bg-red-50 font-medium"
                                     >
                                       + Stock
+                                    </button>
+                                  )}
+                                  {!isService && canStock && (
+                                    <button
+                                      onClick={() => setAdjusting({ sku: { id: sku.id, variantName: sku.variantName, unit: sku.unit, isSerialized: sku.isSerialized, stock }, productName: product.name })}
+                                      className="px-2.5 py-1 border border-gray-300 text-gray-600 text-xs rounded-lg hover:bg-gray-50 font-medium"
+                                      title="Remove damaged / lost stock, or add back"
+                                    >
+                                      − Stock
                                     </button>
                                   )}
                                   <button
@@ -350,8 +395,8 @@ export default function InventoryPage() {
                       </p>
                       <button
                         onClick={() => {
-                          setShowAddStock({ id: a.skuId, isSerialized: a.isSerialized, variantName: a.variantName, unit: a.unit });
-                          setActiveTab('products');
+                          if (canStock) setPurchasing({ skuId: a.skuId });
+                          else { setShowAddStock({ id: a.skuId, isSerialized: a.isSerialized, variantName: a.variantName, unit: a.unit }); setActiveTab('products'); }
                         }}
                         className="mt-2 text-xs text-red-600 hover:underline font-medium"
                       >
@@ -385,6 +430,16 @@ export default function InventoryPage() {
       )}
       {showAddStock && (
         <AddStockModal sku={showAddStock} onClose={() => setShowAddStock(null)} onSave={load} />
+      )}
+      {purchasing && (
+        <PurchaseModal
+          preset={purchasing.skuId ? { skuId: purchasing.skuId } : undefined}
+          onClose={() => setPurchasing(false)}
+          onSaved={() => { setPurchasing(false); load(); }}
+        />
+      )}
+      {adjusting && (
+        <StockAdjustModal sku={adjusting.sku} productName={adjusting.productName} onClose={() => setAdjusting(null)} onSaved={() => { setAdjusting(null); load(); }} />
       )}
       {showQrLabel && (
         <QrLabelModal data={showQrLabel} storeName={user?.store?.name || 'My Store'} onClose={() => setShowQrLabel(null)} />

@@ -6,11 +6,12 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateInvoiceDto } from './dto/create-invoice.dto';
-import { Role, StockStatus, AuditAction, InvoiceStatus, ProductType, PaymentMode, BillType, BillSeries } from '@prisma/client';
+import { Role, StockStatus, AuditAction, InvoiceStatus, ProductType, PaymentMode, BillType, BillSeries, StockMovementType } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { unitAllowsDecimal } from '../common/units';
 import { assignBillNo, assertBillNoFree, billNoGaps, checkBillNo, nextInvoiceNumber, seriesFor } from './bill-numbers';
 import { resolveTerms } from './bill-terms';
+import { recordMovement } from '../inventory/stock-movements';
 import { assertServiceType } from '../service-types/service-types';
 
 const DISCOUNT_HARD_CAP = 15;
@@ -303,6 +304,10 @@ export class BillingService {
             data: { status: StockStatus.SOLD, soldAt: new Date(), invoiceItemId: invoiceItem.id },
           });
         }
+        await recordMovement(tx, {
+          storeId, skuId: rec.skuId, type: StockMovementType.SALE, quantity: -rec.quantity,
+          reference: bill.billNo, invoiceId: newInvoice.id, userId,
+        });
 
         // Water-purifier-style service module: products opted in via
         // `requiresService` get a pending warranty claim per unit sold, for
@@ -552,7 +557,7 @@ export class BillingService {
     const invoice = await this.prisma.invoice.findFirst({
       where: { id: invoiceId, storeId },
       include: {
-        items: { include: { sku: true, serialUnits: true } },
+        items: { include: { sku: { include: { product: { select: { type: true } } } }, serialUnits: true } },
       },
     });
     if (!invoice) throw new NotFoundException('Invoice not found');
@@ -579,7 +584,9 @@ export class BillingService {
           data: { returnedQty: { increment: ret.qty } },
         });
 
-        if (item.sku.isSerialized) {
+        if (item.sku.product.type === ProductType.SERVICE) {
+          // A service / fee line has no stock to put back.
+        } else if (item.sku.isSerialized) {
           const units = item.serialUnits.slice(0, ret.qty);
           await tx.serialInventory.updateMany({
             where: { id: { in: units.map((u) => u.id) } },
@@ -591,6 +598,10 @@ export class BillingService {
             data: { stockQty: { increment: ret.qty } },
           });
         }
+        await recordMovement(tx, {
+          storeId, skuId: item.skuId, type: StockMovementType.SALE_RETURN, quantity: ret.qty,
+          reference: invoice.billNo ?? invoice.invoiceNumber, invoiceId, userId,
+        });
       }
 
       // Check if all items fully returned → mark invoice RETURNED
@@ -625,7 +636,7 @@ export class BillingService {
         items: {
           include: {
             serialUnits: true,
-            sku: true,
+            sku: { include: { product: { select: { type: true } } } },
           },
         },
       },
@@ -637,6 +648,8 @@ export class BillingService {
 
     return this.prisma.$transaction(async (tx) => {
       for (const item of invoice.items) {
+        if (item.sku.product.type === ProductType.SERVICE) continue; // no stock
+        let restored = new Decimal(0);
         if (item.sku.isSerialized && item.serialUnits.length > 0) {
           // Restore serial units back to IN_STOCK
           const unitIds = item.serialUnits.map((u) => u.id);
@@ -644,13 +657,21 @@ export class BillingService {
             where: { id: { in: unitIds } },
             data: { status: StockStatus.IN_STOCK, soldAt: null, invoiceItemId: null },
           });
+          restored = new Decimal(unitIds.length);
         } else if (!item.sku.isSerialized) {
-          // Restore bulk stock
-          await tx.sKU.update({
-            where: { id: item.skuId },
-            data: { stockQty: { increment: item.quantity } },
-          });
+          // Restore bulk stock — only what is still out (returned units are back already).
+          restored = item.quantity.sub(item.returnedQty);
+          if (restored.greaterThan(0)) {
+            await tx.sKU.update({
+              where: { id: item.skuId },
+              data: { stockQty: { increment: restored } },
+            });
+          }
         }
+        await recordMovement(tx, {
+          storeId, skuId: item.skuId, type: StockMovementType.BILL_CANCEL, quantity: restored,
+          reference: invoice.billNo ?? invoice.invoiceNumber, invoiceId: id, userId,
+        });
       }
 
       const updated = await tx.invoice.update({

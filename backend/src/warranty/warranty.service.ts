@@ -11,10 +11,11 @@ import {
   AdminCreateServiceJobDto, AdminUpdateServiceJobDto, ApproveServiceRequestDto, CreateServiceRequestDto, RejectServiceRequestDto,
 } from './dto/service-admin.dto';
 import { UpdateWarrantyCardDto } from './dto/warranty-card.dto';
-import { Role, ServiceFrequency, ServiceJobStatus, WarrantyStatus, AuditAction, InvoiceStatus, ProductType, NotificationType, BillType, BillSeries } from '@prisma/client';
+import { Role, ServiceFrequency, ServiceJobStatus, WarrantyStatus, AuditAction, InvoiceStatus, ProductType, NotificationType, BillType, BillSeries, StockMovementType } from '@prisma/client';
 import { assignBillNo, nextInvoiceNumber } from '../billing/bill-numbers';
 import { resolveTerms } from '../billing/bill-terms';
 import { assertServiceType } from '../service-types/service-types';
+import { recordMovement } from '../inventory/stock-movements';
 import { assignMissingCardNumbers } from '../customers/card-numbers';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
@@ -845,6 +846,10 @@ export class WarrantyService {
       for (const part of job.parts) {
         if (!part.sku.isSerialized) {
           await tx.sKU.update({ where: { id: part.skuId }, data: { stockQty: { increment: part.quantity } } });
+          await recordMovement(tx, {
+            storeId, skuId: part.skuId, type: StockMovementType.SERVICE_PART_BACK, quantity: part.quantity,
+            serviceJobId: jobId, reference: 'Service visit', note: 'Visit deleted',
+          });
         }
       }
       await tx.serviceJob.delete({ where: { id: jobId } });
@@ -1117,6 +1122,10 @@ export class WarrantyService {
           newValues: { usedInServiceJob: jobId, quantity: dto.quantity },
         },
       });
+      await recordMovement(tx, {
+        storeId, skuId: sku.id, type: StockMovementType.SERVICE_PART, quantity: -dto.quantity,
+        serviceJobId: jobId, reference: 'Service visit', userId,
+      });
 
       return part;
     });
@@ -1138,6 +1147,10 @@ export class WarrantyService {
           entityId: part.skuId,
           newValues: { removedFromServiceJob: jobId, quantity: Number(part.quantity) },
         },
+      });
+      await recordMovement(tx, {
+        storeId, skuId: part.skuId, type: StockMovementType.SERVICE_PART_BACK, quantity: part.quantity,
+        serviceJobId: jobId, reference: 'Service visit', note: 'Taken off the visit', userId,
       });
     });
 

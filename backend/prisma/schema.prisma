@@ -94,6 +94,21 @@ enum AttributeFieldType {
   MULTISELECT
 }
 
+// Why a product's stock changed (StockMovement.type).
+enum StockMovementType {
+  OPENING           // starting stock (new product, import, or balance before history began)
+  PURCHASE          // received from a supplier (Stock In / Purchase)
+  PURCHASE_CANCEL   // a purchase entry deleted — its stock taken back out
+  STOCK_IN          // quick "Add stock" without a purchase entry
+  SALE
+  SALE_RETURN
+  BILL_CANCEL
+  SERVICE_PART      // spare used on a service visit
+  SERVICE_PART_BACK // spare taken off a visit / visit deleted
+  ADJUST_IN         // manual correction up
+  ADJUST_OUT        // damaged, lost, expired, count correction
+}
+
 enum StockStatus {
   IN_STOCK
   SOLD
@@ -178,6 +193,8 @@ model Store {
   invoices             Invoice[]
   products             Product[]
   skus                 SKU[]
+  stockMovements       StockMovement[]
+  purchaseOrders       PurchaseOrder[]
   auditLogs            AuditLog[]
   attributeDefinitions AttributeDefinition[]
   warranties           Warranty[]
@@ -211,6 +228,7 @@ model User {
   invoices      Invoice[] @relation("InvoiceCreatedBy")
   technicianInvoices Invoice[] @relation("InvoiceTechnician")
   auditLogs     AuditLog[]
+  stockMovements StockMovement[]
   approvedWarranties  Warranty[]
   assignedServiceJobs ServiceJob[] @relation("ServiceJobAssignee")
   remindedServiceJobs ServiceJob[] @relation("ServiceJobReminder")
@@ -267,15 +285,19 @@ model AttributeDefinition {
 }
 
 model Supplier {
-  id      String  @id @default(cuid())
-  name    String
-  phone   String?
-  email   String?
-  address String?
-  gstin   String?
+  id        String   @id @default(cuid())
+  name      String
+  phone     String?
+  email     String?
+  address   String?
+  gstin     String?
+  notes     String?
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
 
   purchaseOrders PurchaseOrder[]
   inventory      SerialInventory[]
+  stockMovements StockMovement[]
 
   @@map("suppliers")
 }
@@ -329,6 +351,7 @@ model SKU {
   updatedAt         DateTime @updatedAt @map("updated_at")
 
   serialInventory    SerialInventory[]
+  stockMovements     StockMovement[]
   invoiceItems       InvoiceItem[]
   purchaseOrderItems PurchaseOrderItem[]
   quotationItems     QuotationItem[]
@@ -348,6 +371,8 @@ model SerialInventory {
   store         Store       @relation(fields: [storeId], references: [id], onDelete: Cascade)
   supplierId    String?     @map("supplier_id")
   supplier      Supplier?   @relation(fields: [supplierId], references: [id])
+  // The purchase entry that brought this unit in (to undo that purchase).
+  purchaseOrderId String?   @map("purchase_order_id")
   serialNumber  String?     @unique @map("serial_number") // for serialized high-value parts
   batchNumber   String?     @map("batch_number")          // batch/lot tracking
   status        StockStatus @default(IN_STOCK)
@@ -367,17 +392,29 @@ model SerialInventory {
 
 // ─── Purchase Orders ──────────────────────────────────────────────────────────
 
+// A purchase / stock-in entry: what came in from which supplier, on which
+// date, at what cost (Inventory → Stock In / Purchase).
 model PurchaseOrder {
-  id         String            @id @default(cuid())
-  supplierId String            @map("supplier_id")
-  supplier   Supplier          @relation(fields: [supplierId], references: [id])
-  status     String            @default("DRAFT")
-  notes      String?
-  createdAt  DateTime          @default(now()) @map("created_at")
-  updatedAt  DateTime          @updatedAt @map("updated_at")
+  id             String            @id @default(cuid())
+  storeId        String?           @map("store_id")
+  store          Store?            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  // Empty for a purchase without a registered supplier (e.g. local market).
+  supplierId     String?           @map("supplier_id")
+  supplier       Supplier?         @relation(fields: [supplierId], references: [id])
+  supplierBillNo String?           @map("supplier_bill_no")
+  purchaseDate   DateTime          @default(now()) @map("purchase_date")
+  totalAmount    Decimal           @default(0) @map("total_amount") @db.Decimal(12, 2)
+  createdById    String?           @map("created_by_id")
+  status         String            @default("RECEIVED")
+  notes          String?
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
 
-  items PurchaseOrderItem[]
+  items          PurchaseOrderItem[]
+  stockMovements StockMovement[]
 
+  @@index([storeId, purchaseDate])
+  @@index([supplierId])
   @@map("purchase_orders")
 }
 
@@ -387,10 +424,43 @@ model PurchaseOrderItem {
   purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
   skuId           String        @map("sku_id")
   sku             SKU           @relation(fields: [skuId], references: [id])
-  quantity        Int
+  quantity        Decimal       @db.Decimal(10, 3)
   unitCost        Decimal       @map("unit_cost") @db.Decimal(10, 2)
 
+  @@index([skuId])
   @@map("purchase_order_items")
+}
+
+// Every change to a product's stock, with the balance after it — the
+// product's stock history. quantity is signed (+ in, − out).
+model StockMovement {
+  id              String            @id @default(cuid())
+  storeId         String            @map("store_id")
+  store           Store             @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  skuId           String            @map("sku_id")
+  sku             SKU               @relation(fields: [skuId], references: [id], onDelete: Cascade)
+  type            StockMovementType
+  quantity        Decimal           @db.Decimal(10, 3)
+  balanceAfter    Decimal           @map("balance_after") @db.Decimal(10, 3)
+  unitCost        Decimal?          @map("unit_cost") @db.Decimal(10, 2)
+  // Bill no., purchase / supplier bill no., visit — what to show as "ref".
+  reference       String?
+  reason          String?
+  note            String?
+  invoiceId       String?           @map("invoice_id")
+  serviceJobId    String?           @map("service_job_id")
+  purchaseOrderId String?           @map("purchase_order_id")
+  purchaseOrder   PurchaseOrder?    @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  supplierId      String?           @map("supplier_id")
+  supplier        Supplier?         @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  createdById     String?           @map("created_by_id")
+  createdBy       User?             @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt       DateTime          @default(now()) @map("created_at")
+
+  @@index([skuId, createdAt])
+  @@index([storeId, createdAt])
+  @@index([purchaseOrderId])
+  @@map("stock_movements")
 }
 
 // ─── Customers ────────────────────────────────────────────────────────────────

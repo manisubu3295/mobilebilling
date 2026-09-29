@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { AuditAction, ProductType } from '@prisma/client';
+import { AuditAction, ProductType, StockMovementType } from '@prisma/client';
+import { recordMovement } from './stock-movements';
 import { CreateProductDto } from './dto/create-product.dto';
 import { AddSerialUnitsDto } from './dto/add-serial-units.dto';
 import { UpdateProductDto, UpdateSkuDto } from './dto/update-product.dto';
@@ -64,6 +65,11 @@ export class InventoryService {
         newValues: { name: product.name, partNumber: product.partNumber },
       },
     });
+    for (const s of product.skus) {
+      if (!s.isSerialized) {
+        await recordMovement(this.prisma, { storeId, skuId: s.id, type: StockMovementType.OPENING, quantity: s.stockQty, note: 'Opening stock', userId });
+      }
+    }
 
     return this._serializeProductStock(product);
   }
@@ -214,6 +220,9 @@ export class InventoryService {
         where: { id: sku.id },
         data: { stockQty: { increment: qty } },
       });
+      await recordMovement(this.prisma, {
+        storeId, skuId: sku.id, type: StockMovementType.STOCK_IN, quantity: qty, supplierId: dto.supplierId ?? null, userId,
+      });
 
       await this.prisma.auditLog.create({
         data: {
@@ -261,6 +270,9 @@ export class InventoryService {
         entityId: dto.skuId,
         newValues: { count: created.count, skuId: dto.skuId },
       },
+    });
+    await recordMovement(this.prisma, {
+      storeId, skuId: dto.skuId, type: StockMovementType.STOCK_IN, quantity: created.count, supplierId: dto.supplierId ?? null, userId,
     });
 
     return { added: created.count };
@@ -395,6 +407,10 @@ export class InventoryService {
             newValues: { importedFrom: 'CSV', name: product.name },
           },
         });
+        const importedSku = await this.prisma.sKU.findFirst({ where: { productId: product.id }, select: { id: true, stockQty: true } });
+        if (importedSku) {
+          await recordMovement(this.prisma, { storeId, skuId: importedSku.id, type: StockMovementType.OPENING, quantity: importedSku.stockQty, note: 'Imported', userId });
+        }
 
         created.push(row.productName);
       } catch (err: any) {
