@@ -19,6 +19,7 @@ import { WarrantyModule } from './warranty/warranty.module';
 import { QuotationsModule } from './quotations/quotations.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { WebsiteModule } from './website/website.module';
+import { ServiceTypesModule } from './service-types/service-types.module';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { WebsiteModule } from './website/website.module';
     QuotationsModule,
     NotificationsModule,
     WebsiteModule,
+    ServiceTypesModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

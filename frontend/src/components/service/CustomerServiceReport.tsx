@@ -8,7 +8,10 @@ import { CustomerDrawer } from '@/components/service/CustomerDrawer';
 import { monthStart, Period, periodDates, PeriodPicker } from '@/components/service/PeriodPicker';
 
 interface Row {
-  customer: { id: string; name: string; phone: string; cardNo: string | null; address: string | null; city: string | null };
+  customer: {
+    id: string; name: string; phone: string; cardNo: string | null; address: string | null; city: string | null;
+    altPhones?: Array<{ phone: string; label: string | null }>;
+  };
   amcs: Array<{ id: string; product: string; status: string }>;
   activeAmcs: number;
   nextVisit: { id: string; dueDate: string; status: string; product: string; technician: string | null; overdue: boolean } | null;
@@ -132,7 +135,7 @@ export function CustomerServiceReport() {
                       {c.name}
                     </p>
                     <p className="flex flex-wrap items-center gap-x-2 text-xs text-gray-500">
-                      <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {c.phone}</span>
+                      <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {[c.phone, ...(c.altPhones ?? []).map((p) => p.phone)].join(', ')}</span>
                       {[c.address, c.city].filter(Boolean).join(', ')}
                     </p>
                   </div>

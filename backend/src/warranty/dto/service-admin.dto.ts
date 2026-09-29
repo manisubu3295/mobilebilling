@@ -1,7 +1,6 @@
 import {
-  IsBoolean, IsDateString, IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength, Min, ValidateIf,
+  IsBoolean, IsDateString, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength, Min, ValidateIf,
 } from 'class-validator';
-import { ServiceCategory } from '@prisma/client';
 
 // A technician asking for a visit under one of the customer's active AMCs.
 // It waits as REQUESTED until an admin approves or rejects it.
@@ -32,6 +31,11 @@ export class ApproveServiceRequestDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(80)
+  assignedToName?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(500)
   note?: string;
 }
@@ -51,7 +55,10 @@ export class AdminUpdateServiceJobDto {
 
   @optionalNullable('assignedToId') @IsString() assignedToId?: string | null;
 
-  @optionalNullable('serviceCategory') @IsEnum(ServiceCategory) serviceCategory?: ServiceCategory | null;
+  // Typed-in technician (not a user here); clears assignedToId when set.
+  @optionalNullable('assignedToName') @IsString() @MaxLength(80) assignedToName?: string | null;
+
+  @optionalNullable('serviceCategory') @IsString() @MaxLength(40) serviceCategory?: string | null;
 
   @optionalNullable('visitDate') @IsDateString() visitDate?: string | null;
 
@@ -79,14 +86,21 @@ export class AdminCreateServiceJobDto {
   @IsString()
   assignedToId?: string;
 
+  // Typed-in technician, when not one of the staff users.
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  assignedToName?: string;
+
   // Extra visit outside the regular cycle (closing it won't schedule the next one).
   @IsOptional()
   @IsBoolean()
   isExtra?: boolean;
 
   @IsOptional()
-  @IsEnum(ServiceCategory)
-  serviceCategory?: ServiceCategory;
+  @IsString()
+  @MaxLength(40)
+  serviceCategory?: string;
 }
 
 export class CustomMonthsDto {

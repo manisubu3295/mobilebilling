@@ -11,6 +11,7 @@ interface Customer {
   email?: string;
   cardNo?: string | null;
   customFields?: Record<string, any>;
+  altPhones?: Array<{ phone: string; label: string | null }>;
 }
 
 interface CustomerSearchProps {
@@ -116,6 +117,7 @@ export function CustomerSearch({ selectedId, onSelect }: CustomerSearchProps) {
           <p className="text-xs text-red-600">
             {selected.cardNo && `#${selected.cardNo} · `}
             {selected.phone}
+            {!!selected.altPhones?.length && `, ${selected.altPhones.map((p) => p.phone).join(', ')}`}
             {selected.customFields?.vehicle_no && ` · ${selected.customFields.vehicle_no}`}
             {selected.customFields?.re_model && ` · ${selected.customFields.re_model}`}
           </p>
@@ -160,7 +162,10 @@ export function CustomerSearch({ selectedId, onSelect }: CustomerSearchProps) {
               className="w-full text-left px-3 py-2 hover:bg-gray-50 flex justify-between text-sm"
             >
               <span className="font-medium">{c.name}</span>
-              <span className="text-gray-500">{c.cardNo ? `#${c.cardNo} · ` : ''}{c.phone}</span>
+              <span className="text-right text-gray-500">
+                {c.cardNo ? `#${c.cardNo} · ` : ''}{c.phone}
+                {!!c.altPhones?.length && <span className="block text-xs text-gray-400">{c.altPhones.map((p) => p.phone).join(', ')}</span>}
+              </span>
             </button>
           ))}
         </div>

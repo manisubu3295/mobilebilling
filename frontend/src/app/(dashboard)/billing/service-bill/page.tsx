@@ -7,6 +7,8 @@ import api from '@/lib/api';
 import { CustomerSearch } from '@/components/billing/CustomerSearch';
 import { RecentBills } from '@/components/billing/RecentBills';
 import { BillTermsField, useBillTerms } from '@/components/billing/BillTerms';
+import { TechChoice, TechnicianPicker, techLabel } from '@/components/service/TechnicianPicker';
+import { useServiceTypes } from '@/lib/service-types';
 import { SparePicker } from '@/components/service/SparePicker';
 import { printReceipt } from '@/lib/print-receipt';
 import { useAuthStore } from '@/store/auth.store';
@@ -15,16 +17,7 @@ import { useAuthStore } from '@/store/auth.store';
 // existing paper bill, or the next number), technician, service type tick
 // boxes, TDS readings, spares used, re-installation + service charges.
 
-type ServiceCategory = 'WARRANTY' | 'OUT_OF_WARRANTY' | 'OTHER_SERVICE' | 'IRF' | 'AMC';
 type PaymentMode = 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CREDIT_CARD' | 'DEBIT_CARD';
-
-const CATEGORIES: Array<[ServiceCategory, string]> = [
-  ['WARRANTY', 'Warranty'],
-  ['OUT_OF_WARRANTY', 'Out of Warranty'],
-  ['OTHER_SERVICE', 'Other Service'],
-  ['IRF', 'IRF'],
-  ['AMC', 'AMC'],
-];
 
 const PAYMENT_MODES: Array<[PaymentMode, string]> = [
   ['CASH', 'Cash'],
@@ -70,12 +63,25 @@ interface Job {
   customerChargeAmount: string | null;
   customerChargeNotes: string | null;
   assignedTo: { id: string; name: string } | null;
+  assignedToName?: string | null;
+  serviceCategory?: string | null;
   invoice: { id: string; billNo?: string | null } | null;
   parts: JobPart[];
   warranty: {
     customer: { id: string; name: string; phone: string; address: string | null; cardNo?: string | null };
     product: { name: string };
   };
+}
+
+// Result of checking a typed bill number against the series (see bill-numbers.ts).
+interface BillNoCheck {
+  status: 'OK' | 'NOT_NUMERIC' | 'USED' | 'SKIPS' | 'LOWER';
+  typed: string;
+  expected: string;
+  last: string | null;
+  skipped?: string[];
+  skippedCount?: number;
+  usedBy?: { billNo: string; date: string; customer: string | null };
 }
 
 let lineSeq = 0;
@@ -100,9 +106,10 @@ function ServiceBillInner() {
   const [closing, setClosing] = useState(false);
   const [closed, setClosed] = useState(false);
   const [billNo, setBillNo] = useState('');
-  const [technicianId, setTechnicianId] = useState('');
+  const [tech, setTech] = useState<TechChoice>({ id: '', name: '' });
   const [staff, setStaff] = useState<Staff[]>([]);
-  const [category, setCategory] = useState<ServiceCategory>('OUT_OF_WARRANTY');
+  const [category, setCategory] = useState('OUT_OF_WARRANTY');
+  const [noCheck, setNoCheck] = useState<BillNoCheck | null>(null);
   // "New service bill" from a customer's page arrives with ?customerId=…
   const [customerId, setCustomerId] = useState<string | null>(params.get('customerId'));
   const [tdsRaw, setTdsRaw] = useState('');
@@ -118,6 +125,8 @@ function ServiceBillInner() {
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<any>(null);
   const terms = useBillTerms('SERVICE');
+  const serviceTypes = useServiceTypes(category);
+  const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'STORE_MANAGER';
 
   useEffect(() => {
     api.get<Staff[]>('/users/technicians')
@@ -140,6 +149,15 @@ function ServiceBillInner() {
     loadJob();
     if (jobId) setCategory('WARRANTY');
   }, [jobId, loadJob]);
+
+  // Job mode: start from the visit's own type and technician.
+  const jobLoadedId = job?.id;
+  useEffect(() => {
+    if (!job) return;
+    if (job.serviceCategory) setCategory(job.serviceCategory);
+    setTech({ id: job.assignedTo?.id ?? '', name: job.assignedTo ? '' : job.assignedToName ?? '' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobLoadedId]);
 
   const chargeLines = useMemo(() => {
     const out: Line[] = [];
@@ -190,7 +208,7 @@ function ServiceBillInner() {
     setLines((ls) => [...ls, { key: newKey(), description: '', quantity: 1, unitPrice: 0, taxRate: SERVICE_GST_RATE }]);
 
   const reset = () => {
-    setBillNo(''); setCategory('OUT_OF_WARRANTY'); setCustomerId(null); setTdsRaw(''); setTdsTreated('');
+    setBillNo(''); setCategory('OUT_OF_WARRANTY'); setTech({ id: '', name: '' }); setCustomerId(null); setTdsRaw(''); setTdsTreated('');
     setLines([]); setReinstallCharge(''); setServiceCharge(''); setGstApplied(false); setReceived('');
     setNotes(''); setError(null); setCreated(null); terms.reset();
   };
@@ -218,8 +236,23 @@ function ServiceBillInner() {
     }
   };
 
-  const save = async () => {
+  // A typed bill number that isn't the next one in the service series gets a
+  // warning first (skipped numbers, lower than the latest, already used).
+  const billNoOk = async (): Promise<boolean> => {
+    if (!billNo.trim()) return true;
+    try {
+      const { data } = await api.get<BillNoCheck>('/billing/bill-numbers/check', { params: { series: 'SERVICE', billNo: billNo.trim() } });
+      if (data.status === 'OK' || data.status === 'NOT_NUMERIC') return true;
+      setNoCheck(data);
+      return false;
+    } catch {
+      return true; // the server still refuses a duplicate number on save
+    }
+  };
+
+  const save = async (checked = false) => {
     setError(null);
+    if (!checked && !(await billNoOk())) return;
     if (job) return saveJobBill();
     if (!customerId) return setError('Select or add the customer first.');
     if (allLines.length === 0) return setError('Add a spare, a typed line or a charge.');
@@ -235,7 +268,7 @@ function ServiceBillInner() {
         billType: 'SERVICE',
         billNo: billNo.trim() || undefined,
         serviceCategory: category,
-        technicianId: technicianId || undefined,
+        ...(tech.id ? { technicianId: tech.id } : tech.name.trim() ? { technicianName: tech.name.trim() } : {}),
         tdsRaw: tdsRaw.trim() || undefined,
         tdsTreated: tdsTreated.trim() || undefined,
         customerId,
@@ -266,6 +299,11 @@ function ServiceBillInner() {
     if (Number.isNaN(paid) || paid < 0) return setError('Enter a valid amount received.');
     setSaving(true);
     try {
+      // Admin billing a visit can set / change who did it (incl. a typed name).
+      const current = { id: job.assignedTo?.id ?? '', name: job.assignedTo ? '' : job.assignedToName ?? '' };
+      if (isAdmin && (tech.id || tech.name.trim()) && (tech.id !== current.id || tech.name.trim() !== current.name)) {
+        await api.patch(`/warranty/service-jobs/${job.id}/assign`, tech.id ? { assignedToId: tech.id } : { assignedToName: tech.name.trim() });
+      }
       const { data } = await api.patch(`/warranty/service-jobs/${job.id}/bill`, {
         billNo: billNo.trim() || undefined,
         serviceCategory: category,
@@ -381,28 +419,26 @@ function ServiceBillInner() {
                 <p className="mt-1 text-[11px] text-gray-500">Type the paper bill number when entering an existing bill.</p>
               </Field>
               <Field label="Technician">
-                {job || isStaff ? (
-                  <div className="input bg-gray-50">{job?.assignedTo?.name || user?.name || '—'}</div>
+                {isStaff ? (
+                  <div className="input bg-gray-50">{(job && techLabel(job.assignedTo, job.assignedToName)) || user?.name || '—'}</div>
                 ) : (
-                  <select value={technicianId} onChange={(e) => setTechnicianId(e.target.value)} className="input">
-                    <option value="">—</option>
-                    {staff.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-                  </select>
+                  <TechnicianPicker staff={staff} value={tech} onChange={setTech} emptyLabel="—" />
                 )}
               </Field>
             </div>
             <div className="mt-3">
               <span className="mb-1 block text-xs font-medium text-gray-600">Service type</span>
               <div className="flex flex-wrap gap-2">
-                {CATEGORIES.map(([key, label]) => (
+                {serviceTypes.map((t) => (
                   <button
-                    key={key}
-                    onClick={() => setCategory(key)}
+                    key={t.key}
+                    onClick={() => setCategory(t.key)}
+                    aria-pressed={category === t.key}
                     className={`rounded-full border px-3 py-1.5 text-sm ${
-                      category === key ? 'border-red-700 bg-red-700 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                      category === t.key ? 'border-red-700 bg-red-700 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
                     }`}
                   >
-                    {label}
+                    {t.name}
                   </button>
                 ))}
               </div>
@@ -567,7 +603,7 @@ function ServiceBillInner() {
             {error && <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-2 text-red-700">{error}</div>}
 
             <button
-              onClick={save}
+              onClick={() => save()}
               disabled={saving}
               className="mt-4 w-full rounded-xl bg-red-700 py-3 font-bold text-white hover:bg-red-800 disabled:opacity-50"
             >
@@ -576,6 +612,14 @@ function ServiceBillInner() {
           </section>
         </div>
       </div>
+
+      {noCheck && (
+        <BillNoWarning
+          check={noCheck}
+          onChange={() => setNoCheck(null)}
+          onSaveAnyway={() => { setNoCheck(null); save(true); }}
+        />
+      )}
 
       <style jsx>{`
         :global(.input) {
@@ -613,3 +657,51 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
+
+// Pop-up when the typed service bill number is out of order.
+function BillNoWarning({ check, onChange, onSaveAnyway }: { check: BillNoCheck; onChange: () => void; onSaveAnyway: () => void }) {
+  const used = check.status === 'USED';
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="alertdialog" aria-labelledby="billno-title">
+      <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+        <h2 id="billno-title" className="text-lg font-bold text-amber-800">
+          {used ? `Bill No. ${check.typed} is already used` : 'Service bill number not in order'}
+        </h2>
+        <div className="mt-2 space-y-2 text-sm text-gray-700">
+          {used && check.usedBy && (
+            <p>
+              It is on the bill of {check.usedBy.customer ?? 'a walk-in customer'} dated{' '}
+              {new Date(check.usedBy.date).toLocaleDateString('en-IN', { dateStyle: 'medium' })}. Enter a different number.
+            </p>
+          )}
+          {check.status === 'SKIPS' && (
+            <>
+              <p>
+                The next service bill should be <b>No. {check.expected}</b>, but you entered <b>No. {check.typed}</b>.
+              </p>
+              {check.skipped && check.skipped.length > 0 && (
+                <p className="rounded-lg bg-amber-50 p-2 text-amber-900">
+                  {check.skippedCount} number{check.skippedCount === 1 ? '' : 's'} not entered yet: {check.skipped.join(', ')}
+                  {(check.skippedCount ?? 0) > check.skipped.length ? '…' : ''}
+                </p>
+              )}
+              <p className="text-xs text-gray-500">Check with the technician whether those bills are missing before saving.</p>
+            </>
+          )}
+          {check.status === 'LOWER' && (
+            <p>
+              No. {check.typed} is lower than the latest service bill (No. {check.last}). The next number would be No. {check.expected}.
+              Save only if this is an older paper bill being entered late.
+            </p>
+          )}
+        </div>
+        <div className="mt-4 flex gap-3">
+          <button onClick={onChange} className="flex-1 rounded-lg border py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Change number</button>
+          {!used && (
+            <button onClick={onSaveAnyway} className="flex-1 rounded-lg bg-amber-600 py-2 text-sm font-semibold text-white hover:bg-amber-700">Save anyway</button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

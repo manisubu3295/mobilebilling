@@ -19,6 +19,7 @@ interface Customer {
   isActive: boolean;
   customFields: Record<string, any> | null;
   createdAt: string;
+  altPhones?: Array<{ phone: string; label: string | null }>;
   invoices?: { id: string; invoiceNumber: string; totalAmount: string; status: string; createdAt: string }[];
 }
 
@@ -136,6 +137,9 @@ function CustomersInner() {
                         <p className="text-sm text-gray-500 flex items-center gap-1 mt-0.5">
                           <Phone className="h-3.5 w-3.5" /> {c.phone}
                         </p>
+                        {!!c.altPhones?.length && (
+                          <p className="text-xs text-gray-400">Also: {c.altPhones.map((p) => (p.label ? `${p.phone} (${p.label})` : p.phone)).join(', ')}</p>
+                        )}
                       </div>
                       <ChevronRight className="h-5 w-5 text-gray-300 shrink-0" />
                     </div>
@@ -172,7 +176,12 @@ function CustomersInner() {
                     <tr key={c.id} className={`hover:bg-gray-50 ${!c.isActive ? 'opacity-50' : ''}`}>
                       <td className="px-4 py-3 font-mono text-blue-700 cursor-pointer" onClick={() => handleView(c.id)}>{c.cardNo || '—'}</td>
                       <td className="px-4 py-3 font-medium text-gray-900 cursor-pointer" onClick={() => handleView(c.id)}>{c.name}</td>
-                      <td className="px-4 py-3 text-gray-600 cursor-pointer" onClick={() => handleView(c.id)}>{c.phone}</td>
+                      <td className="px-4 py-3 text-gray-600 cursor-pointer" onClick={() => handleView(c.id)}>
+                        {c.phone}
+                        {c.altPhones?.map((p) => (
+                          <span key={p.phone} className="block text-xs text-gray-400">{p.phone}{p.label ? ` (${p.label})` : ''}</span>
+                        ))}
+                      </td>
                       <td className="px-4 py-3 text-gray-500 cursor-pointer" onClick={() => handleView(c.id)}>{c.email || '—'}</td>
                       <td className="px-4 py-3">
                         <span className={`flex items-center gap-1 text-xs font-medium ${c.isActive ? 'text-green-600' : 'text-red-500'}`}>
@@ -227,6 +236,10 @@ function CustomerFormModal({ customer, onClose, onSave }: { customer?: Customer;
     gstin: customer?.gstin ?? '',
     cardNo: customer?.cardNo ?? '',
   });
+  // Other numbers (son, office…); the main phone stays the one above.
+  const [alts, setAlts] = useState<Array<{ phone: string; label: string }>>(
+    () => (customer?.altPhones ?? []).map((p) => ({ phone: p.phone, label: p.label ?? '' })),
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const canTag = useCanTagProducts();
@@ -243,11 +256,15 @@ function CustomerFormModal({ customer, onClose, onSave }: { customer?: Customer;
     let customerId = savedId;
     try {
       if (!customerId) {
+        const payload = {
+          ...form,
+          altPhones: alts.filter((a) => a.phone.trim()).map((a) => ({ phone: a.phone.trim(), label: a.label.trim() || undefined })),
+        };
         if (isEdit) {
-          await api.put(`/customers/${customer!.id}`, form);
+          await api.put(`/customers/${customer!.id}`, payload);
           customerId = customer!.id;
         } else {
-          const { data } = await api.post('/customers', form);
+          const { data } = await api.post('/customers', payload);
           customerId = data.id as string;
         }
         setSavedId(customerId);
@@ -290,13 +307,43 @@ function CustomerFormModal({ customer, onClose, onSave }: { customer?: Customer;
           {[
             { label: 'Full Name *', key: 'name', placeholder: '' },
             { label: 'Phone *', key: 'phone', placeholder: '9876543210' },
+            { label: '__alts__', key: '__alts__', placeholder: '' },
             { label: 'Email', key: 'email', placeholder: '' },
             { label: 'Address', key: 'address', placeholder: '' },
             { label: 'City', key: 'city', placeholder: '' },
             { label: 'Land Mark', key: 'landmark', placeholder: '' },
             { label: 'GSTIN', key: 'gstin', placeholder: '33XXXXX1234X1ZX' },
             { label: 'Card No / Customer ID', key: 'cardNo', placeholder: 'Number on the warranty card' },
-          ].map(({ label, key, placeholder }) => (
+          ].map(({ label, key, placeholder }) => key === '__alts__' ? (
+            <div key={key} className="space-y-2">
+              {alts.map((a, i) => (
+                <div key={i} className="flex gap-2">
+                  <input
+                    type="tel"
+                    value={a.phone}
+                    onChange={(e) => setAlts((l) => l.map((x, j) => (j === i ? { ...x, phone: e.target.value } : x)))}
+                    placeholder="Other number"
+                    aria-label={`Other number ${i + 1}`}
+                    className="min-w-0 flex-[3] border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                  <input
+                    value={a.label}
+                    onChange={(e) => setAlts((l) => l.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
+                    placeholder="Whose? e.g. Son"
+                    maxLength={30}
+                    aria-label={`Label for number ${i + 1}`}
+                    className="min-w-0 flex-[2] border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                  <button type="button" onClick={() => setAlts((l) => l.filter((_, j) => j !== i))} aria-label={`Remove number ${i + 1}`} className="px-2 text-gray-400 hover:text-red-600">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+              <button type="button" onClick={() => setAlts((l) => [...l, { phone: '', label: '' }])} className="flex items-center gap-1 text-xs font-medium text-red-700 hover:text-red-800">
+                <Plus className="h-3.5 w-3.5" /> Add another number
+              </button>
+            </div>
+          ) : (
             <div key={key}>
               <label className="block text-xs font-medium text-gray-600 mb-1">{label}</label>
               <input

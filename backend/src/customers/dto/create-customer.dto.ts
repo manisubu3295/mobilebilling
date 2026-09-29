@@ -1,4 +1,19 @@
-import { IsEmail, IsNotEmpty, IsObject, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { IsArray, IsEmail, IsNotEmpty, IsObject, IsOptional, IsString, Matches, MaxLength, ValidateIf, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
+
+export class AltPhoneDto {
+  // A blank row from the form is simply dropped.
+  @ValidateIf((o) => o.phone !== '')
+  @IsString()
+  @Matches(/^[0-9+\-\s]{7,15}$/, { message: 'Invalid alternate phone number' })
+  phone: string;
+
+  // e.g. "Son", "Office"
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  label?: string;
+}
 
 export class CreateCustomerDto {
   @IsString()
@@ -44,4 +59,11 @@ export class CreateCustomerDto {
   @IsOptional()
   @IsObject()
   customFields?: Record<string, any>;
+
+  // Other numbers for this customer. On edit, the list replaces the saved one.
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AltPhoneDto)
+  altPhones?: AltPhoneDto[];
 }

@@ -9,8 +9,9 @@ import { CreateInvoiceDto } from './dto/create-invoice.dto';
 import { Role, StockStatus, AuditAction, InvoiceStatus, ProductType, PaymentMode, BillType, BillSeries } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { unitAllowsDecimal } from '../common/units';
-import { assignBillNo, assertBillNoFree, nextInvoiceNumber, seriesFor } from './bill-numbers';
+import { assignBillNo, assertBillNoFree, billNoGaps, checkBillNo, nextInvoiceNumber, seriesFor } from './bill-numbers';
 import { resolveTerms } from './bill-terms';
+import { assertServiceType } from '../service-types/service-types';
 
 const DISCOUNT_HARD_CAP = 15;
 export const SERVICE_CHARGE_PRODUCT_NAME = 'Service Visit Charge';
@@ -19,6 +20,31 @@ const SERVICE_CHARGE_CATEGORY_NAME = 'Services';
 @Injectable()
 export class BillingService {
   constructor(private prisma: PrismaService) {}
+
+  private seriesParam(series: string): BillSeries {
+    if (!Object.values(BillSeries).includes(series as BillSeries)) throw new BadRequestException('Unknown bill series');
+    return series as BillSeries;
+  }
+
+  checkBillNo(storeId: string, series: string, billNo: string) {
+    if (!billNo?.trim()) throw new BadRequestException('Enter a bill number');
+    return checkBillNo(this.prisma, storeId, this.seriesParam(series), billNo);
+  }
+
+  billNoGaps(storeId: string, series: string) {
+    return billNoGaps(this.prisma, storeId, this.seriesParam(series));
+  }
+
+  async technicianNames(storeId: string) {
+    const [bills, jobs] = await Promise.all([
+      this.prisma.invoice.findMany({ where: { storeId, technicianName: { not: null } }, distinct: ['technicianName'], select: { technicianName: true } }),
+      this.prisma.serviceJob.findMany({ where: { storeId, assignedToName: { not: null } }, distinct: ['assignedToName'], select: { assignedToName: true } }),
+    ]);
+    const names = new Set<string>();
+    for (const b of bills) names.add(b.technicianName!);
+    for (const j of jobs) names.add(j.assignedToName!);
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }
 
   async createInvoice(
     dto: CreateInvoiceDto,
@@ -51,6 +77,7 @@ export class BillingService {
       const tech = await this.prisma.user.findFirst({ where: { id: dto.technicianId, storeId }, select: { id: true } });
       if (!tech) throw new BadRequestException('Technician not found');
     }
+    await assertServiceType(this.prisma, storeId, dto.serviceCategory);
 
     // Free-typed lines (no skuId) bill against the non-stock service-charge SKU.
     const freeLines = dto.items.filter((i) => !i.skuId);
@@ -124,6 +151,7 @@ export class BillingService {
         lineTotal: Decimal;
         hsnCode: string | null;
         description: string | null;
+        note: string | null;
         costPrice: Decimal;
         serialUnitIds: string[];
         isSerialized: boolean;
@@ -158,6 +186,8 @@ export class BillingService {
           lineTotal: lineSubtotal.add(itemTax),
           hsnCode: sku.product.hsnCode ?? null,
           description: item.description?.trim() || null,
+          // Sent (possibly edited or cleared) by the bill screen, else the product's bill note.
+          note: item.note !== undefined ? item.note.trim() || null : isFree ? null : sku.product.billNote ?? null,
           costPrice: sku.costPrice,
           serialUnitIds,
           isSerialized: sku.isSerialized,
@@ -240,9 +270,10 @@ export class BillingService {
           qrPayload,
           billType,
           ...bill,
-          serviceCategory: dto.serviceCategory ?? null,
+          serviceCategory: dto.serviceCategory || null,
           // A technician raising their own bill is the technician on it.
           technicianId: dto.technicianId || (userRole === Role.SERVICE_STAFF ? userId : null),
+          technicianName: dto.technicianId || userRole === Role.SERVICE_STAFF ? null : dto.technicianName?.trim() || null,
           tdsRaw: dto.tdsRaw?.trim() || null,
           tdsTreated: dto.tdsTreated?.trim() || null,
         },
@@ -261,6 +292,7 @@ export class BillingService {
             lineTotal: rec.lineTotal,
             hsnCode: rec.hsnCode,
             description: rec.description,
+            note: rec.note,
             costPrice: rec.costPrice,
           },
         });
@@ -326,7 +358,7 @@ export class BillingService {
           },
         },
         payments: true,
-        customer: true,
+        customer: { include: { altPhones: { orderBy: { sortOrder: 'asc' as const }, select: { phone: true, label: true } } } },
         store: true,
         createdBy: { select: { name: true, role: true } },
         technician: { select: { id: true, name: true } },
@@ -397,7 +429,7 @@ export class BillingService {
           },
         },
         payments: true,
-        customer: true,
+        customer: { include: { altPhones: { orderBy: { sortOrder: 'asc' as const }, select: { phone: true, label: true } } } },
         store: true,
         createdBy: { select: { name: true, role: true } },
         technician: { select: { id: true, name: true } },
@@ -448,6 +480,7 @@ export class BillingService {
         { customer: { name: { contains: q, mode: 'insensitive' } } },
         { customer: { cardNo: { equals: q } } },
         { customer: { phone: { contains: q, mode: 'insensitive' } } },
+        { customer: { altPhones: { some: { phone: { contains: q } } } } },
       ];
     }
 
@@ -465,7 +498,7 @@ export class BillingService {
     const [data, total] = await Promise.all([
       this.prisma.invoice.findMany({
         where,
-        include: { customer: true, createdBy: { select: { name: true } }, technician: { select: { name: true } } },
+        include: { customer: { include: { altPhones: { orderBy: { sortOrder: 'asc' as const }, select: { phone: true, label: true } } } }, createdBy: { select: { name: true } }, technician: { select: { name: true } } },
         orderBy: { createdAt: 'desc' },
         skip,
         take: limit,
@@ -701,7 +734,7 @@ export class BillingService {
             },
           },
           payments: true,
-          customer: true,
+          customer: { include: { altPhones: { orderBy: { sortOrder: 'asc' as const }, select: { phone: true, label: true } } } },
           store: true,
           createdBy: { select: { name: true, role: true } },
           technician: { select: { id: true, name: true } },
@@ -804,6 +837,7 @@ export class BillingService {
         taxRate: sku.taxRate,
         hsnCode: sku.product.hsnCode,
         requiresService: sku.product.requiresService,
+        billNote: sku.product.billNote ?? null,
         stockQty: 0,
       };
     }
@@ -823,6 +857,7 @@ export class BillingService {
         taxRate: sku.taxRate,
         hsnCode: sku.product.hsnCode,
         requiresService: sku.product.requiresService,
+        billNote: sku.product.billNote ?? null,
         serialUnitId: unit?.id ?? null,
         serialNumber: unit?.serialNumber ?? null,
         batchNumber: unit?.batchNumber ?? null,
@@ -841,6 +876,7 @@ export class BillingService {
         taxRate: sku.taxRate,
         hsnCode: sku.product.hsnCode,
         requiresService: sku.product.requiresService,
+        billNote: sku.product.billNote ?? null,
         // stockQty is a Decimal column now (fractional stock for KG/LITER/METER)
         // but this response's contract has always been a plain JSON number —
         // normalize it here rather than pushing a Decimal-as-string onto every

@@ -243,7 +243,7 @@ export class WarrantyController {
     @Body() dto: AssignServiceJobDto,
     @CurrentUser('storeId') storeId: string,
   ) {
-    return this.warrantyService.assignServiceJob(id, storeId, dto.assignedToId);
+    return this.warrantyService.assignServiceJob(id, storeId, dto.assignedToId, dto.assignedToName);
   }
 
   @Patch('service-jobs/:id/update')

@@ -1,13 +1,19 @@
 import { Injectable, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateCustomerDto } from './dto/create-customer.dto';
+import { AltPhoneDto, CreateCustomerDto } from './dto/create-customer.dto';
 import { CreateCustomerProductDto, UpdateCustomerProductDto } from './dto/customer-product.dto';
 import { PrismaClient } from '@prisma/client';
 import { assignMissingCardNumbers, nextCardNo } from './card-numbers';
 
 // Holds one-off visits for a tagged product — not an AMC (no service cycle).
+// Staff technician's name, or a typed-in one marked (temp).
+const techOf = (j: { assignedTo?: { name: string } | null; assignedToName?: string | null }) =>
+  j.assignedTo?.name ?? (j.assignedToName ? `${j.assignedToName} (temp)` : null);
+
 const isVisitOnly = (w: { customerProductId: string | null; serviceFrequency: unknown }) =>
   !!w.customerProductId && !w.serviceFrequency;
+
+const ALT_PHONES = { orderBy: { sortOrder: 'asc' as const }, select: { id: true, phone: true, label: true } };
 
 // Empty string from a form means "no card number", not a duplicate "" value.
 function normalizeCardNo<T extends { cardNo?: string | null }>(dto: T): T {
@@ -20,13 +26,18 @@ export class CustomersService {
   constructor(private prisma: PrismaService) {}
 
   async create(dto: CreateCustomerDto, storeId: string) {
-    const existing = await this.prisma.customer.findUnique({ where: { phone: dto.phone } });
-    if (existing) throw new ConflictException('Customer with this phone already exists');
+    const { altPhones, ...rest } = dto;
+    const alts = this.cleanAltPhones(altPhones, dto.phone);
+    await this.assertPhonesFree([dto.phone.trim(), ...alts.map((a) => a.phone)]);
 
-    const data = normalizeCardNo(dto);
+    const data = {
+      ...normalizeCardNo(rest),
+      phone: dto.phone.trim(),
+      ...(alts.length ? { altPhones: { create: alts } } : {}),
+    };
     if (data.cardNo) {
       await this.assertCardNoFree(data.cardNo);
-      return this.prisma.customer.create({ data });
+      return this.prisma.customer.create({ data, include: { altPhones: ALT_PHONES } });
     }
     // Every customer gets a card number: take the next free one. Two customers
     // saved at the same moment can pick the same number — the unique index
@@ -34,11 +45,39 @@ export class CustomersService {
     for (let attempt = 0; ; attempt++) {
       const { cardNo } = await this.nextCardNo(storeId);
       try {
-        return await this.prisma.customer.create({ data: { ...data, cardNo } });
+        return await this.prisma.customer.create({ data: { ...data, cardNo }, include: { altPhones: ALT_PHONES } });
       } catch (e: any) {
         if (e?.code !== 'P2002' || attempt >= 4 || !String(e?.meta?.target ?? '').includes('card_no')) throw e;
       }
     }
+  }
+
+  // Alternate numbers: trimmed, blanks and repeats (and the main number) dropped.
+  private cleanAltPhones(list: AltPhoneDto[] | undefined, mainPhone?: string) {
+    const seen = new Set<string>(mainPhone ? [mainPhone.trim()] : []);
+    const out: Array<{ phone: string; label: string | null; sortOrder: number }> = [];
+    for (const a of list ?? []) {
+      const phone = typeof a?.phone === 'string' ? a.phone.trim() : '';
+      if (!phone || seen.has(phone)) continue;
+      // Checked here too: the edit endpoint's body isn't a validated DTO.
+      if (!/^[0-9+\-\s]{7,15}$/.test(phone)) throw new BadRequestException(`Invalid alternate phone number "${phone}"`);
+      seen.add(phone);
+      out.push({ phone, label: typeof a.label === 'string' ? a.label.trim().slice(0, 30) || null : null, sortOrder: out.length });
+    }
+    return out;
+  }
+
+  // A number — main or alternate — belongs to one customer only.
+  private async assertPhonesFree(phones: string[], exceptCustomerId?: string) {
+    if (!phones.length) return;
+    const not = exceptCustomerId ? { id: { not: exceptCustomerId } } : {};
+    const main = await this.prisma.customer.findFirst({ where: { phone: { in: phones }, ...not }, select: { name: true, phone: true } });
+    if (main) throw new ConflictException(`${main.phone} is already the number of ${main.name}`);
+    const alt = await this.prisma.customerPhone.findFirst({
+      where: { phone: { in: phones }, ...(exceptCustomerId ? { customerId: { not: exceptCustomerId } } : {}) },
+      select: { phone: true, customer: { select: { name: true } } },
+    });
+    if (alt) throw new ConflictException(`${alt.phone} is already a number of ${alt.customer.name}`);
   }
 
   // Settings → "Assign card numbers" for customers who don't have one yet.
@@ -67,17 +106,19 @@ export class CustomersService {
       where.OR = [
         { name: { contains: search, mode: 'insensitive' } },
         { phone: { contains: search } },
+        { altPhones: { some: { phone: { contains: search } } } },
         { email: { contains: search, mode: 'insensitive' } },
         { cardNo: { equals: search.trim() } },
       ];
     }
-    return this.prisma.customer.findMany({ where, orderBy: { name: 'asc' }, take: 20 });
+    return this.prisma.customer.findMany({ where, orderBy: { name: 'asc' }, take: 20, include: { altPhones: ALT_PHONES } });
   }
 
   async findOne(id: string) {
     const customer = await this.prisma.customer.findUnique({
       where: { id },
       include: {
+        altPhones: ALT_PHONES,
         invoices: {
           orderBy: { createdAt: 'desc' },
           take: 10,
@@ -92,9 +133,23 @@ export class CustomersService {
   async update(id: string, dto: Partial<CreateCustomerDto>) {
     const customer = await this.prisma.customer.findUnique({ where: { id } });
     if (!customer) throw new NotFoundException('Customer not found');
-    const data = normalizeCardNo(dto);
+    const { altPhones, ...rest } = dto;
+    const data = normalizeCardNo(rest);
+    if (data.phone !== undefined) data.phone = data.phone.trim();
+    const mainPhone = data.phone ?? customer.phone;
+    const alts = altPhones !== undefined ? this.cleanAltPhones(altPhones, mainPhone) : null;
+    await this.assertPhonesFree([...(data.phone && data.phone !== customer.phone ? [data.phone] : []), ...(alts ?? []).map((a) => a.phone)], id);
     await this.assertCardNoFree(data.cardNo, id);
-    return this.prisma.customer.update({ where: { id }, data });
+    return this.prisma.$transaction(async (tx) => {
+      if (alts) {
+        await tx.customerPhone.deleteMany({ where: { customerId: id } });
+        if (alts.length) await tx.customerPhone.createMany({ data: alts.map((a) => ({ ...a, customerId: id })) });
+      } else if (data.phone && data.phone !== customer.phone) {
+        // The new main number may have been one of the alternates.
+        await tx.customerPhone.deleteMany({ where: { customerId: id, phone: data.phone } });
+      }
+      return tx.customer.update({ where: { id }, data, include: { altPhones: ALT_PHONES } });
+    });
   }
 
   async toggleActive(id: string) {
@@ -166,7 +221,7 @@ export class CustomersService {
   // Everything about one customer for the Customer page: profile, business
   // summary (incl. profit/loss), next service visit, AMCs and a timeline.
   async history(id: string) {
-    const customer = await this.prisma.customer.findUnique({ where: { id } });
+    const customer = await this.prisma.customer.findUnique({ where: { id }, include: { altPhones: ALT_PHONES } });
     if (!customer) throw new NotFoundException('Customer not found');
 
     const [invoices, quotations, warranties, owned] = await Promise.all([
@@ -243,7 +298,7 @@ export class CustomersService {
         amount: round(num(i.totalAmount)),
         due: round(Math.max(0, num(i.totalAmount) - num(i.paidAmount))),
         status: i.status,
-        technician: i.technician?.name ?? null,
+        technician: i.technician?.name ?? (i.technicianName ? `${i.technicianName} (temp)` : null),
       })),
       ...quotations.map((q) => ({
         kind: 'QUOTATION', date: q.createdAt, id: q.id, title: q.quotationNumber,
@@ -252,7 +307,7 @@ export class CustomersService {
       ...jobs.filter((j) => j.status === 'COMPLETED').map((j) => ({
         kind: 'SERVICE_VISIT', date: j.closedAt ?? j.visitDate ?? j.dueDate, id: j.id,
         title: j.productName,
-        feedback: j.customerFeedback, technician: j.assignedTo?.name ?? null,
+        feedback: j.customerFeedback, technician: techOf(j),
         parts: j.parts.map((p) => `${p.sku.product.name} × ${num(p.quantity)}`),
         billNo: j.invoice?.billNo ?? null, billed: !!j.invoiceId,
       })),
@@ -288,7 +343,7 @@ export class CustomersService {
       },
       nextJob: nextJob && {
         id: nextJob.id, dueDate: nextJob.dueDate, status: nextJob.status,
-        product: nextJob.productName, technician: nextJob.assignedTo?.name ?? null,
+        product: nextJob.productName, technician: techOf(nextJob),
       },
       // Products the customer already had (tagged, no bill here) and the
       // service set up for each: its AMC, or its open one-off visits.
@@ -307,7 +362,7 @@ export class CustomersService {
           hasService: linked.length > 0,
           amc: amc && { id: amc.id, serviceFrequency: amc.serviceFrequency, frequencyMonths: amc.frequencyMonths },
           nextVisit: openVisits[0]
-            ? { id: openVisits[0].id, dueDate: openVisits[0].dueDate, technician: openVisits[0].assignedTo?.name ?? null }
+            ? { id: openVisits[0].id, dueDate: openVisits[0].dueDate, technician: techOf(openVisits[0]) }
             : null,
         };
       }),
@@ -319,7 +374,7 @@ export class CustomersService {
         // Every visit on this AMC, newest first, for the service drill-downs.
         visits: w.serviceJobs.map((j) => ({
           id: j.id, status: j.status, dueDate: j.dueDate, visitDate: j.visitDate, closedAt: j.closedAt,
-          isExtra: j.isExtra, serviceCategory: j.serviceCategory, technician: j.assignedTo?.name ?? null,
+          isExtra: j.isExtra, serviceCategory: j.serviceCategory, technician: techOf(j),
           feedback: j.customerFeedback, requestNote: j.requestNote,
           parts: j.parts.map((p) => `${p.sku.product.name} x ${num(p.quantity)}`),
           bill: j.invoice ? { id: j.invoice.id, billNo: j.invoice.billNo, total: round(num(j.invoice.totalAmount)) } : null,
@@ -331,6 +386,7 @@ export class CustomersService {
         name: it.description || it.sku.product.name + (it.sku.variantName ? ` (${it.sku.variantName})` : ''),
         qty: num(it.quantity) - num(it.returnedQty),
         amount: round(num(it.lineTotal)),
+        note: it.note,
       }))),
       // Bills with money still to collect, oldest first.
       dues: live

@@ -6,6 +6,7 @@ import {
   RotateCcw, ChevronLeft, ChevronRight, X, CalendarDays, Wallet,
 } from 'lucide-react';
 import api from '@/lib/api';
+import { phonesText } from '@/lib/print-a4';
 import { printReceipt } from '@/lib/print-receipt';
 import { useAuthStore } from '@/store/auth.store';
 import { localDateString } from '@/lib/local-date';
@@ -23,7 +24,7 @@ interface InvoiceRow {
   totalAmount: string;
   paidAmount: string;
   createdAt: string;
-  customer: { id?: string; name: string; phone: string; cardNo?: string | null } | null;
+  customer: { id?: string; name: string; phone: string; cardNo?: string | null; altPhones?: Array<{ phone: string; label?: string | null }> } | null;
   createdBy: { name: string };
 }
 
@@ -405,7 +406,7 @@ export default function InvoicesPage() {
                     <span className="text-gray-700 font-medium">{inv.customer?.cardNo && <span className="mr-1 font-mono text-xs text-blue-700">#{inv.customer.cardNo}</span>}{inv.customer?.name || <span className="italic text-gray-400">Walk-in</span>}</span>
                     <span className="font-bold text-gray-900">{fmt(inv.totalAmount)}</span>
                   </div>
-                  {inv.customer?.phone && <p className="text-xs text-gray-400">{inv.customer.phone}</p>}
+                  {inv.customer?.phone && <p className="text-xs text-gray-400">{phonesText(inv.customer)}</p>}
                   <div className="flex gap-2 pt-1 border-t">
                     <button
                       onClick={() => handleView(inv.id)}
@@ -447,7 +448,7 @@ export default function InvoicesPage() {
                               {inv.customer.cardNo && <span className="mr-1 font-mono text-xs text-blue-700">#{inv.customer.cardNo}</span>}
                               {inv.customer.name}
                             </p>
-                            <p className="text-xs text-gray-400">{inv.customer.phone}</p>
+                            <p className="text-xs text-gray-400">{phonesText(inv.customer)}</p>
                           </div>
                         ) : (
                           <span className="text-gray-400 italic text-xs">Walk-in</span>

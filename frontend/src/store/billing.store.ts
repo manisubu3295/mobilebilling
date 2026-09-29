@@ -17,6 +17,7 @@ export interface CartItem {
   hsnCode?: string;
   stockQty?: number;          // available stock at time of scan (bulk items only) — caps in-cart quantity edits
   requiresService?: boolean;  // this product creates a pending AMC on sale — but only if a customer is attached
+  note?: string;              // printed under the item — starts as the product's bill note, editable per bill
 }
 
 export interface PaymentEntry {
@@ -38,6 +39,7 @@ interface BillingState {
   addItem: (item: CartItem) => void;
   removeItem: (skuId: string) => void;
   updateQuantity: (skuId: string, qty: number) => void;
+  updateNote: (skuId: string, note: string) => void;
   addPayment: (payment: PaymentEntry) => void;
   removePayment: (index: number) => void;
   setCustomer: (id: string | null) => void;
@@ -126,6 +128,9 @@ export const useBillingStore = create<BillingState>()(
                 return { ...i, quantity: next };
               }),
         })),
+
+      updateNote: (skuId, note) =>
+        set((s) => ({ items: s.items.map((i) => (i.skuId === skuId ? { ...i, note } : i)) })),
 
       addPayment: (payment) => set((s) => ({ payments: [...s.payments, payment] })),
       removePayment: (index) =>

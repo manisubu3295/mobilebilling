@@ -12,7 +12,7 @@ const QUOTATION_PREFIX = 'QUO';
 
 const quotationInclude = {
   store: true,
-  customer: true,
+  customer: { include: { altPhones: { orderBy: { sortOrder: 'asc' as const }, select: { phone: true, label: true } } } },
   createdBy: { select: { name: true, role: true } },
   items: { include: { sku: { include: { product: { include: { category: true } } } } } },
 };
@@ -52,6 +52,7 @@ export class QuotationsService {
         taxRate,
         taxAmount: itemTax,
         lineTotal: lineSubtotal.add(itemTax),
+        note: item.note !== undefined ? item.note.trim() || null : sku.product.billNote ?? null,
       };
     });
 
@@ -188,6 +189,7 @@ export class QuotationsService {
             taxAmount: item.taxAmount,
             lineTotal: item.lineTotal,
             hsnCode: item.sku.product.hsnCode ?? null,
+            note: item.note,
             costPrice: item.sku.costPrice,
           },
         });

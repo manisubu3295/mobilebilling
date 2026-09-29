@@ -61,6 +61,26 @@ export class BillingController {
     return this.billingService.listInvoicesForExport(storeId, from, to, type);
   }
 
+  // Before saving a typed bill number: is it the next one in the series?
+  @Get('bill-numbers/check')
+  @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER, Role.BILLING_CLERK, Role.SERVICE_STAFF)
+  checkBillNo(@CurrentUser('storeId') storeId: string, @Query('series') series: string, @Query('billNo') billNo: string) {
+    return this.billingService.checkBillNo(storeId, series, billNo);
+  }
+
+  @Get('bill-numbers/gaps')
+  @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER)
+  billNoGaps(@CurrentUser('storeId') storeId: string, @Query('series') series: string) {
+    return this.billingService.billNoGaps(storeId, series);
+  }
+
+  // Typed-in technician names used before, for suggestions.
+  @Get('technician-names')
+  @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER, Role.BILLING_CLERK, Role.SERVICE_STAFF)
+  technicianNames(@CurrentUser('storeId') storeId: string) {
+    return this.billingService.technicianNames(storeId);
+  }
+
   @Patch('invoices/:id/bill-no')
   @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER)
   updateBillNo(@Param('id') id: string, @Body() dto: UpdateBillNoDto, @CurrentUser() user: any) {

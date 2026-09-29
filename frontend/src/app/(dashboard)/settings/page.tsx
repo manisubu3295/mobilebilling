@@ -6,6 +6,7 @@ import api from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 import { BillNumberSettings, WarrantyCardSettings } from '@/components/settings/BillNumberSettings';
 import { BillTermsSettings } from '@/components/settings/BillTermsSettings';
+import { ServiceTypeSettings } from '@/components/settings/ServiceTypeSettings';
 
 export default function SettingsPage() {
   const { user, account, setAccount } = useAuthStore();
@@ -220,6 +221,10 @@ export default function SettingsPage() {
         <BillNumberSettings canEdit={user?.role === 'SUPER_ADMIN'} showService={!!account?.serviceModuleEnabled} />
 
         <BillTermsSettings canEdit={user?.role === 'SUPER_ADMIN'} showService={!!account?.serviceModuleEnabled} />
+
+        {account?.serviceModuleEnabled && (
+          <ServiceTypeSettings canEdit={user?.role === 'SUPER_ADMIN' || user?.role === 'STORE_MANAGER'} />
+        )}
 
         {account?.serviceModuleEnabled && (
           <WarrantyCardSettings initial={warrantyTerms} canEdit={user?.role === 'SUPER_ADMIN'} />

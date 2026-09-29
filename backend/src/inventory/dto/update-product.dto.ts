@@ -1,4 +1,5 @@
 import {
+  MaxLength,
   IsBoolean,
   IsEnum,
   IsNumber,
@@ -33,6 +34,12 @@ export class UpdateProductDto {
   @IsOptional()
   @IsString()
   hsnCode?: string;
+
+  // Printed under the item on bills (e.g. "Pump: 1 year warranty").
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  billNote?: string;
 
   @IsOptional()
   @IsBoolean()

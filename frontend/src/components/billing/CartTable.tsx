@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Trash2, Minus, Plus } from 'lucide-react';
+import { Trash2, Minus, Plus, StickyNote } from 'lucide-react';
 import { useBillingStore, type CartItem } from '@/store/billing.store';
 import { unitAllowsDecimal } from '@/lib/units';
 
@@ -45,6 +45,44 @@ function QtyValue({ item, className }: { item: CartItem; className: string }) {
   );
 }
 
+// Note printed under the item on the bill (e.g. "Pump: 1 year warranty").
+// Starts as the product's bill note; can be changed or added for this bill.
+function LineNote({ item }: { item: CartItem }) {
+  const updateNote = useBillingStore((s) => s.updateNote);
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(item.note ?? '');
+
+  if (editing) {
+    const done = () => { updateNote(item.skuId, text.trim()); setEditing(false); };
+    return (
+      <div className="mt-1 flex items-center gap-1">
+        <input
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') done(); if (e.key === 'Escape') setEditing(false); }}
+          placeholder="e.g. Pump: 1 year warranty"
+          maxLength={500}
+          className="min-w-0 flex-1 rounded border px-2 py-1 text-xs"
+          aria-label={`Note for ${item.productName}`}
+        />
+        <button onClick={done} className="rounded bg-red-700 px-2 py-1 text-xs font-medium text-white">OK</button>
+      </div>
+    );
+  }
+  return (
+    <button
+      onClick={() => { setText(item.note ?? ''); setEditing(true); }}
+      className="mt-0.5 block max-w-full text-left text-xs text-amber-700 hover:underline"
+      title="Printed under the item on the bill"
+    >
+      {item.note
+        ? <span className="inline-flex items-start gap-1 whitespace-pre-wrap"><StickyNote className="mt-0.5 h-3 w-3 shrink-0" />{item.note}</span>
+        : <span className="text-gray-400">+ Add note</span>}
+    </button>
+  );
+}
+
 export function CartTable() {
   const { items, removeItem, updateQuantity } = useBillingStore();
 
@@ -78,6 +116,7 @@ export function CartTable() {
                 {item.serialNumber && (
                   <p className="text-xs text-blue-500 font-mono">S/N: {item.serialNumber}</p>
                 )}
+                <LineNote item={item} />
                 <div className="flex items-center gap-3 mt-1.5">
                   {/* Qty control */}
                   <div className="flex items-center gap-1 border rounded-lg overflow-hidden">
@@ -148,6 +187,7 @@ export function CartTable() {
                   {item.serialNumber && (
                     <p className="text-xs text-blue-500 font-mono mt-0.5">S/N: {item.serialNumber}</p>
                   )}
+                  <LineNote item={item} />
                 </td>
                 <td className="px-2 py-3">
                   <div className="flex items-center justify-center gap-1">

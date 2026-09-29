@@ -31,6 +31,7 @@ interface Product {
   partNumber: string | null;
   customFields: Record<string, any> | null;
   hsnCode: string | null;
+  billNote?: string | null;
   requiresService: boolean;
   type: 'PHYSICAL' | 'SERVICE';
   isActive: boolean;
@@ -407,7 +408,7 @@ function AddProductModal({ onClose, onSave }: { onClose: () => void; onSave: () 
   const { account } = useAuthStore();
   const [form, setForm] = useState({
     name: '', brand: '', partNumber: '', notes: '',
-    categoryId: '', hsnCode: '', description: '',
+    categoryId: '', hsnCode: '', description: '', billNote: '',
     skuName: 'Standard', unit: 'PCS', isSerialized: false,
     costPrice: '', sellingPrice: '', taxRate: '18', threshold: '5', barcode: '',
     initialStock: '0', requiresService: false,
@@ -463,6 +464,7 @@ function AddProductModal({ onClose, onSave }: { onClose: () => void; onSave: () 
         customFields: form.notes ? { notes: form.notes } : undefined,
         categoryId: form.categoryId,
         hsnCode: form.hsnCode || undefined,
+        billNote: form.billNote.trim() || undefined,
         description: form.description || undefined,
         requiresService: isServiceType ? false : form.requiresService,
         type: form.type,
@@ -563,6 +565,9 @@ function AddProductModal({ onClose, onSave }: { onClose: () => void; onSave: () 
             <div className="col-span-2">
               <Field label="Notes" value={form.notes} onChange={f('notes')} placeholder="Optional — e.g. size, color, specifications" />
             </div>
+            <div className="col-span-2">
+              <Field label="Bill note (printed under this item on bills)" value={form.billNote} onChange={f('billNote')} placeholder="e.g. Pump: 1 year warranty · Membrane: 6 months" />
+            </div>
             {account?.serviceModuleEnabled && !isServiceType && (
               <div className="col-span-2">
                 <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
@@ -630,6 +635,7 @@ function EditProductModal({ product, onClose, onSave, onRefresh }: { product: Pr
     partNumber: product.partNumber || '',
     categoryId: '',
     hsnCode: product.hsnCode || '',
+    billNote: product.billNote || '',
     notes: product.customFields?.notes || '',
     requiresService: product.requiresService ?? false,
     type: product.type,
@@ -660,6 +666,7 @@ function EditProductModal({ product, onClose, onSave, onRefresh }: { product: Pr
         partNumber: form.partNumber || undefined,
         categoryId: form.categoryId,
         hsnCode: form.hsnCode || undefined,
+        billNote: form.billNote.trim(),
         customFields: form.notes ? { notes: form.notes } : {},
         requiresService: isServiceType ? false : form.requiresService,
         type: form.type,
@@ -710,6 +717,9 @@ function EditProductModal({ product, onClose, onSave, onRefresh }: { product: Pr
             <Field label="HSN Code" value={form.hsnCode} onChange={f('hsnCode')} />
             <div className="col-span-2">
               <Field label="Notes" value={form.notes} onChange={f('notes')} placeholder="Optional — e.g. size, color, specifications" />
+            </div>
+            <div className="col-span-2">
+              <Field label="Bill note (printed under this item on bills)" value={form.billNote} onChange={f('billNote')} placeholder="e.g. Pump: 1 year warranty · Membrane: 6 months" />
             </div>
             {account?.serviceModuleEnabled && !isServiceType && (
               <div className="col-span-2">

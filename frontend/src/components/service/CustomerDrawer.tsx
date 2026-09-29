@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { ExternalLink, MapPin, MessageCircle, Phone, Printer, ShieldCheck, ShoppingCart, Wallet, Wrench, X } from 'lucide-react';
 import api from '@/lib/api';
 import { printReceipt } from '@/lib/print-receipt';
-import { frequencyLabel, SERVICE_TYPES } from '@/components/service/ServiceAdminModals';
+import { frequencyLabel } from '@/components/service/ServiceAdminModals';
+import { serviceTypeLabel } from '@/lib/service-types';
 
 interface Visit {
   id: string; status: string; dueDate: string; visitDate: string | null; closedAt: string | null;
@@ -18,6 +19,7 @@ interface CustomerHistory {
   customer: {
     id: string; name: string; phone: string; address: string | null; city: string | null;
     landmark: string | null; gstin: string | null; cardNo: string | null; createdAt: string;
+    altPhones?: Array<{ phone: string; label: string | null }>;
   };
   summary: { totalBusiness: number; paid: number; outstanding: number; salesCount: number; serviceCount: number; servicesDone: number };
   nextJob: { id: string; dueDate: string; status: string; product: string; technician: string | null } | null;
@@ -26,7 +28,7 @@ interface CustomerHistory {
     serviceFrequency: string | null; frequencyMonths?: number | null; amcFrom: string | null; amcTo: string | null;
     visits: Visit[];
   }>;
-  itemsSold: Array<{ invoiceId: string; billNo: string; date: string; name: string; qty: number; amount: number }>;
+  itemsSold: Array<{ invoiceId: string; billNo: string; date: string; name: string; qty: number; amount: number; note?: string | null }>;
   dues: Array<{ invoiceId: string; billNo: string; billType: string; date: string; total: number; paid: number; due: number }>;
 }
 
@@ -34,7 +36,7 @@ const money = (n: number) => '₹' + n.toLocaleString('en-IN', { maximumFraction
 const dateOf = (d: string) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 const waHref = (phone: string) => `https://wa.me/91${phone.replace(/\D/g, '').replace(/^91/, '')}`;
 const endOfDay = (d: string) => new Date(d).getTime() + 24 * 60 * 60 * 1000 - 1;
-export const serviceTypeLabel = (k: string | null) => SERVICE_TYPES.find(([key]) => key === k)?.[1] ?? null;
+export { serviceTypeLabel };
 
 const OPEN = ['SCHEDULED', 'ASSIGNED', 'IN_PROGRESS'];
 
@@ -104,6 +106,11 @@ export function CustomerDrawer({ customerId, onClose }: { customerId: string; on
                 <a href={waHref(c.phone)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-green-600">
                   <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
                 </a>
+                {(c.altPhones ?? []).map((p) => (
+                  <a key={p.phone} href={`tel:${p.phone}`} className="flex items-center gap-1 text-blue-600">
+                    <Phone className="h-3.5 w-3.5" /> {p.phone}{p.label ? ` (${p.label})` : ''}
+                  </a>
+                ))}
               </div>
               {address && (
                 <a
@@ -198,6 +205,7 @@ export function CustomerDrawer({ customerId, onClose }: { customerId: string; on
                     <div key={`${it.invoiceId}-${i}`} className="flex items-center justify-between gap-2 py-1.5 text-sm">
                       <div className="min-w-0">
                         <p className="truncate font-medium">{it.name} <span className="text-xs text-gray-500">× {it.qty}</span></p>
+                        {it.note && <p className="text-xs italic text-amber-800">{it.note}</p>}
                         <p className="text-xs text-gray-400"><span className="font-mono">{it.billNo}</span> · {dateOf(it.date)}</p>
                       </div>
                       <span className="shrink-0">{money(it.amount)}</span>

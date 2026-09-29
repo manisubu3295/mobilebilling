@@ -1,5 +1,5 @@
-import { IsDateString, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
-import { ServiceCategory, ServiceFrequency } from '@prisma/client';
+import { IsDateString, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { ServiceFrequency } from '@prisma/client';
 
 // Registers an AMC/warranty directly against a customer + product, with no
 // sale/invoice involved — for a pre-existing customer (bought elsewhere, or
@@ -62,6 +62,12 @@ export class CreateProductVisitDto {
   assignedToId?: string;
 
   @IsOptional()
-  @IsEnum(ServiceCategory)
-  serviceCategory?: ServiceCategory;
+  @IsString()
+  @MaxLength(80)
+  assignedToName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  serviceCategory?: string;
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { termsLines } from '@/lib/print-a4';
+import { phonesText, printableNotes, termsLines } from '@/lib/print-a4';
 
 interface Invoice {
   invoiceNumber: string;
@@ -17,9 +17,11 @@ interface Invoice {
     gstin?: string | null;
     cardNo?: string | null;
     customFields?: Record<string, any>;
+    altPhones?: Array<{ phone: string; label?: string | null }>;
   } | null;
   items: Array<{
     description?: string | null;
+    note?: string | null;
     sku: {
       product: { name: string; partNumber?: string; hsnCode?: string };
       variantName: string;
@@ -42,6 +44,7 @@ interface Invoice {
   createdBy?: { name: string };
   gstApplied?: boolean; // undefined (older invoices) is treated as true
   terms?: string | null;
+  notes?: string | null;
 }
 
 const fmt = (v: string | number) =>
@@ -85,7 +88,7 @@ export function ThermalReceipt({ invoice }: { invoice: Invoice }) {
                 {invoice.customer.cardNo && <span className="receipt-card-chip"> #{invoice.customer.cardNo}</span>}
               </div>
               {invoice.customer.address && <div className="receipt-customer-detail">{invoice.customer.address}</div>}
-              {invoice.customer.phone && <div className="receipt-customer-detail">Ph: {invoice.customer.phone}</div>}
+              {invoice.customer.phone && <div className="receipt-customer-detail">Ph: {phonesText(invoice.customer)}</div>}
               {invoice.customer.email && <div className="receipt-customer-detail">{invoice.customer.email}</div>}
               {invoice.customer.gstin && <div className="receipt-customer-detail">GSTIN: {invoice.customer.gstin}</div>}
             </div>
@@ -137,6 +140,7 @@ export function ThermalReceipt({ invoice }: { invoice: Invoice }) {
                   {serial?.serialNumber && <div className="receipt-item-serial">S/N: {serial.serialNumber}</div>}
                   {serial?.batchNumber && <div className="receipt-item-serial">Batch: {serial.batchNumber}</div>}
                   {item.sku.product.hsnCode && <div className="receipt-item-hsn">HSN: {item.sku.product.hsnCode}</div>}
+                  {item.note && <div className="receipt-item-note">{item.note}</div>}
                 </div>
                 <div className="receipt-col-qty">{item.quantity}<br /><span className="receipt-unit">{item.sku.unit}</span></div>
                 <div className="receipt-col-rate">{fmt(item.unitPrice)}</div>
@@ -193,6 +197,13 @@ export function ThermalReceipt({ invoice }: { invoice: Invoice }) {
             </div>
           )}
         </div>
+
+        {printableNotes(invoice.notes) && (
+          <div className="receipt-terms">
+            <div className="receipt-terms-title">Notes</div>
+            <p style={{ whiteSpace: 'pre-wrap' }}>{printableNotes(invoice.notes)}</p>
+          </div>
+        )}
 
         {terms.length > 0 && (
           <div className="receipt-terms">
@@ -455,6 +466,7 @@ export function ThermalReceipt({ invoice }: { invoice: Invoice }) {
           margin-bottom: 4px;
         }
         .receipt-footer-note { color: #777; font-size: 10px; }
+        .receipt-item-note { font-size: 10px; color: #92400e; font-style: italic; white-space: pre-wrap; }
         .receipt-terms { padding: 8px 14px; border-top: 1px dashed #ccc; font-size: 10px; color: #444; }
         .receipt-terms-title { font-size: 8px; font-weight: 700; letter-spacing: 1px; color: #888; text-transform: uppercase; margin-bottom: 3px; }
         .receipt-terms ol { padding-left: 16px; line-height: 1.45; }

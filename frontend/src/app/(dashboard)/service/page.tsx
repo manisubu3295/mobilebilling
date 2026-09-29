@@ -9,8 +9,9 @@ import { printReceipt } from '@/lib/print-receipt';
 import { AmcOnboardModal } from '@/components/service/AmcOnboardModal';
 import { WarrantyCardModal } from '@/components/service/WarrantyCardModal';
 import {
-  AddVisitModal, AmcEditModal, ApproveRequestModal, FrequencyPicker, VisitEditModal, frequencyLabel,
+  AddVisitModal, AmcEditModal, ApproveRequestModal, CloseVisitModal, FrequencyPicker, VisitEditModal, frequencyLabel,
 } from '@/components/service/ServiceAdminModals';
+import { TechChoice, TechnicianPicker, techLabel } from '@/components/service/TechnicianPicker';
 
 interface WarrantyCustomer { id: string; name: string; phone: string; address: string | null; cardNo?: string | null }
 interface WarrantyProduct { id: string; name: string; brand?: string | null }
@@ -53,6 +54,7 @@ interface ServiceJob {
   isExtra?: boolean;
   serviceCategory?: string | null;
   assignedTo: { id: string; name: string } | null;
+  assignedToName?: string | null;
   customerFeedback: string | null;
   staffExpenseAmount: string | null;
   staffExpenseNotes: string | null;
@@ -197,6 +199,7 @@ export default function ServiceAdminPage() {
   const [rejectingReq, setRejectingReq] = useState<ReviewRequest | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [assigning, setAssigning] = useState<ServiceJob | null>(null);
+  const [closingVisit, setClosingVisit] = useState<{ job: ServiceJob; title: string } | null>(null);
   const [rescheduling, setRescheduling] = useState<ServiceJob | null>(null);
   const [cancellingJob, setCancellingJob] = useState<ServiceJob | null>(null);
   const [editingVisit, setEditingVisit] = useState<{ job: AmcJob; title: string } | null>(null);
@@ -253,10 +256,10 @@ export default function ServiceAdminPage() {
         const next = nextVisit(a);
         if (statusFilter === 'OPEN' && !next) return false;
         if (statusFilter === 'OVERDUE' && !a.serviceJobs.some(jobOverdue)) return false;
-        if (statusFilter === 'UNASSIGNED' && !a.serviceJobs.some((j) => isOpenJob(j) && !j.assignedTo)) return false;
+        if (statusFilter === 'UNASSIGNED' && !a.serviceJobs.some((j) => isOpenJob(j) && !j.assignedTo && !j.assignedToName)) return false;
         if (techFilter !== 'ALL') {
           const open = a.serviceJobs.filter(isOpenJob);
-          if (techFilter === 'NONE' ? !open.some((j) => !j.assignedTo) : !a.serviceJobs.some((j) => j.assignedTo?.id === techFilter)) return false;
+          if (techFilter === 'NONE' ? !open.some((j) => !j.assignedTo && !j.assignedToName) : !a.serviceJobs.some((j) => j.assignedTo?.id === techFilter)) return false;
         }
         if (next && statusFilter !== 'ALL' && statusFilter !== 'CANCELLED' && statusFilter !== 'OVERDUE') {
           const due = new Date(next.dueDate);
@@ -268,7 +271,7 @@ export default function ServiceAdminPage() {
           a.customer.phone.includes(q) ||
           (a.customer.cardNo || '').toLowerCase() === q ||
           a.product.name.toLowerCase().includes(q) ||
-          a.serviceJobs.some((j) => j.assignedTo?.name.toLowerCase().includes(q))
+          a.serviceJobs.some((j) => (techLabel(j.assignedTo, j.assignedToName) ?? '').toLowerCase().includes(q))
         );
       })
       .sort((x, y) => {
@@ -484,7 +487,7 @@ export default function ServiceAdminPage() {
                               <p className={`text-sm font-semibold ${jobOverdue(next) ? 'text-red-600' : 'text-gray-800'}`}>
                                 Next visit {dateText(next.dueDate)}{jobOverdue(next) ? ' · overdue' : ''}
                               </p>
-                              <p className="text-xs text-gray-500">{next.assignedTo ? next.assignedTo.name : 'No technician yet'}</p>
+                              <p className="text-xs text-gray-500">{techLabel(next.assignedTo, next.assignedToName) ?? 'No technician yet'}</p>
                             </>
                           ) : (
                             <p className="text-sm text-gray-400">No visit scheduled</p>
@@ -534,7 +537,7 @@ export default function ServiceAdminPage() {
                                           {j.isExtra && <span className="ml-1 rounded-full bg-purple-100 px-1.5 py-0.5 text-xs text-purple-700">extra</span>}
                                         </p>
                                         <p className="text-xs text-gray-500">
-                                          {j.assignedTo ? j.assignedTo.name : 'Not assigned'}
+                                          {techLabel(j.assignedTo, j.assignedToName) ?? 'Not assigned'}
                                           {j.visitDate && ` · visited ${dateText(j.visitDate)}`}
                                           {j.parts?.length > 0 && ` · parts: ${j.parts.map((p) => `${p.sku.product.name} × ${parseFloat(p.quantity)}`).join(', ')}`}
                                         </p>
@@ -548,8 +551,11 @@ export default function ServiceAdminPage() {
                                       <div className="flex flex-wrap gap-1.5">
                                         {!closedJob && (
                                           <>
-                                            <button onClick={() => setAssigning(full)} className="rounded-lg border px-2 py-1 text-xs hover:bg-gray-50">{j.assignedTo ? 'Reassign' : 'Assign'}</button>
+                                            <button onClick={() => setAssigning(full)} className="rounded-lg border px-2 py-1 text-xs hover:bg-gray-50">{j.assignedTo || j.assignedToName ? 'Reassign' : 'Assign'}</button>
                                             <button onClick={() => setRescheduling(full)} className="rounded-lg border px-2 py-1 text-xs hover:bg-gray-50">Reschedule</button>
+                                            {j.status !== 'REQUESTED' && (
+                                              <button onClick={() => setClosingVisit({ job: full, title })} className="rounded-lg border border-green-600 px-2 py-1 text-xs font-medium text-green-700 hover:bg-green-50">Close</button>
+                                            )}
                                           </>
                                         )}
                                         {!j.invoice && j.status !== 'CANCELLED' && (
@@ -580,6 +586,13 @@ export default function ServiceAdminPage() {
       {approving && <ApproveModal warranty={approving} onClose={() => setApproving(null)} onSaved={() => { setApproving(null); load(); }} />}
       {rejecting && <RejectModal warranty={rejecting} onClose={() => setRejecting(null)} onSaved={() => { setRejecting(null); load(); }} />}
       {approvingReq && <ApproveRequestModal request={approvingReq} staff={staff} onClose={() => setApprovingReq(null)} onSaved={() => { setApprovingReq(null); load(); }} />}
+      {closingVisit && (
+        <CloseVisitModal
+          visit={closingVisit.job} staff={staff} title={closingVisit.title}
+          onClose={() => setClosingVisit(null)} onSaved={() => { setClosingVisit(null); load(); }}
+          onBill={(jobId) => router.push(`/billing/service-bill?jobId=${jobId}`)}
+        />
+      )}
       {assigning && <AssignModal job={assigning} staff={staff} onClose={() => setAssigning(null)} onSaved={() => { setAssigning(null); load(); }} />}
       {rescheduling && <RescheduleModal job={rescheduling} onClose={() => setRescheduling(null)} onSaved={() => { setRescheduling(null); load(); }} />}
       {cancellingJob && <CancelJobModal job={cancellingJob} onClose={() => setCancellingJob(null)} onSaved={() => { setCancellingJob(null); load(); }} />}
@@ -825,16 +838,16 @@ function ApproveModal({ warranty, onClose, onSaved }: { warranty: Warranty; onCl
 }
 
 function AssignModal({ job, staff, onClose, onSaved }: { job: ServiceJob; staff: { id: string; name: string }[]; onClose: () => void; onSaved: () => void }) {
-  const [assignedToId, setAssignedToId] = useState(job.assignedTo?.id || '');
+  const [tech, setTech] = useState<TechChoice>({ id: job.assignedTo?.id || '', name: job.assignedTo ? '' : job.assignedToName || '' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   const handleAssign = async () => {
-    if (!assignedToId) { setError('Pick a staff member.'); return; }
+    if (!tech.id && !tech.name.trim()) { setError('Pick a staff member or type a name.'); return; }
     setError('');
     setSaving(true);
     try {
-      await api.patch(`/warranty/service-jobs/${job.id}/assign`, { assignedToId });
+      await api.patch(`/warranty/service-jobs/${job.id}/assign`, tech.id ? { assignedToId: tech.id } : { assignedToName: tech.name.trim() });
       onSaved();
     } catch (e: any) {
       setError(e.response?.data?.message || 'Failed to assign');
@@ -852,18 +865,12 @@ function AssignModal({ job, staff, onClose, onSaved }: { job: ServiceJob; staff:
         </div>
         <div className="p-6 space-y-3">
           {error && <p className="text-sm text-red-600 bg-red-50 p-2 rounded">{error}</p>}
-          {staff.length === 0 ? (
-            <p className="text-sm text-gray-500">No active service staff yet — add one from Users first.</p>
-          ) : (
-            <select value={assignedToId} onChange={(e) => setAssignedToId(e.target.value)} className="w-full border rounded-lg px-3 py-2 text-sm">
-              <option value="">Select staff…</option>
-              {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          )}
+          <TechnicianPicker staff={staff} value={tech} onChange={setTech} emptyLabel="Select staff…" />
+          {staff.length === 0 && <p className="text-xs text-gray-500">No service staff users yet — type the technician&apos;s name, or add staff from Users.</p>}
         </div>
         <div className="flex gap-3 p-6 border-t">
           <button onClick={onClose} className="flex-1 py-2 border rounded-lg text-sm text-gray-600 hover:bg-gray-50">Cancel</button>
-          <button onClick={handleAssign} disabled={saving || staff.length === 0} className="flex-1 py-2 bg-red-700 text-white rounded-lg text-sm font-medium hover:bg-red-800 disabled:opacity-50">
+          <button onClick={handleAssign} disabled={saving} className="flex-1 py-2 bg-red-700 text-white rounded-lg text-sm font-medium hover:bg-red-800 disabled:opacity-50">
             {saving ? 'Saving…' : 'Assign'}
           </button>
         </div>

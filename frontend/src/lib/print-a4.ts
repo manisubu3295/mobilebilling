@@ -1,4 +1,17 @@
 import type { PrintInvoice } from './print-receipt';
+import { activeServiceTypes, serviceTypeLabel } from './service-types';
+
+// Every number of the customer for the bill header: "98xxx, 97xxx (Son)".
+export function phonesText(c?: { phone?: string | null; altPhones?: Array<{ phone: string; label?: string | null }> | null } | null): string {
+  if (!c) return '';
+  return [c.phone, ...(c.altPhones ?? []).map((p) => (p.label ? `${p.phone} (${p.label})` : p.phone))].filter(Boolean).join(', ');
+}
+
+// Bill notes worth printing — not the internal marker on bills made from a service visit.
+export function printableNotes(notes?: string | null): string {
+  const n = notes?.trim() ?? '';
+  return /^Service visit charge \(job [^)]*\)$/.test(n) ? '' : n;
+}
 
 // Terms & Conditions saved on a bill, one condition per line.
 export function termsLines(terms?: string | null): string[] {
@@ -50,13 +63,13 @@ export function amountInWords(amount: number): string {
   return `Rupees ${words}${paise ? ` and ${belowHundred(paise)} Paise` : ''} Only`;
 }
 
-const SERVICE_CATEGORY_LABELS: Array<[string, string]> = [
-  ['WARRANTY', 'Warranty'],
-  ['OUT_OF_WARRANTY', 'Out of Warranty'],
-  ['OTHER_SERVICE', 'Other Service'],
-  ['IRF', 'IRF'],
-  ['AMC', 'AMC'],
-];
+// The service-type tick boxes: every active type, plus the bill's own type
+// if it has since been hidden.
+function serviceTypeChips(selected?: string | null): Array<[string, string]> {
+  const chips: Array<[string, string]> = activeServiceTypes().map((t) => [t.key, t.name]);
+  if (selected && !chips.some(([k]) => k === selected)) chips.push([selected, serviceTypeLabel(selected) ?? selected]);
+  return chips;
+}
 
 // Print-safe design: colour comes from text and borders (printers often skip
 // background colours), light tints only as extras.
@@ -96,6 +109,8 @@ const A4_CSS = `
   .ctr { text-align: center; }
   .desc-main { font-weight: 600; color: #111827; }
   .desc-sub { font-size: 8.5pt; color: #6b7280; }
+  .desc-note { font-size: 8.5pt; color: #92400e; font-style: italic; white-space: pre-wrap; }
+  .notes { margin-top: 10px; font-size: 9.5pt; color: #374151; white-space: pre-wrap; }
   .bottom { display: flex; gap: 16px; margin-top: 12px; align-items: flex-start; }
   .words { flex: 1; font-size: 9pt; color: #374151; }
   .words .label { margin-bottom: 2px; }
@@ -114,6 +129,7 @@ const A4_CSS = `
 interface Line {
   description: string;
   sub: string;
+  note: string;
   hsn: string;
   qty: string;
   rate: number;
@@ -136,6 +152,7 @@ function linesOf(invoice: PrintInvoice): Line[] {
            product.partNumber ? `Code: ${product.partNumber}` : '',
            item.serialUnits?.[0]?.serialNumber ? `S/N: ${item.serialUnits[0].serialNumber}` : '']
           .filter(Boolean).join(' · '),
+      note: item.note?.trim() || '',
       hsn: product.hsnCode || '',
       qty: `${qty}${item.sku.unit && item.sku.unit !== 'PCS' ? ' ' + item.sku.unit : ''}`,
       rate,
@@ -194,7 +211,7 @@ export function buildA4InvoiceHtml(invoice: PrintInvoice): string {
   const itemRows = lines.map((l, i) => `
     <tr>
       <td class="ctr">${i + 1}</td>
-      <td><div class="desc-main">${esc(l.description)}</div>${l.sub ? `<div class="desc-sub">${esc(l.sub)}</div>` : ''}</td>
+      <td><div class="desc-main">${esc(l.description)}</div>${l.sub ? `<div class="desc-sub">${esc(l.sub)}</div>` : ''}${l.note ? `<div class="desc-note">${esc(l.note)}</div>` : ''}</td>
       ${gst ? `<td class="ctr">${esc(l.hsn)}</td>` : ''}
       <td class="ctr">${esc(l.qty)}</td>
       <td class="num">${money(l.rate)}</td>
@@ -204,7 +221,8 @@ export function buildA4InvoiceHtml(invoice: PrintInvoice): string {
   const customerAddress = [customer?.address, customer?.city].filter(Boolean).join(', ');
   const details: Array<[string, string]> = [];
   if (customer?.cardNo) details.push(['Card No', customer.cardNo]);
-  if (isService && invoice.technician?.name) details.push(['Technician', invoice.technician.name]);
+  const techName = invoice.technician?.name || invoice.technicianName;
+  if (isService && techName) details.push(['Technician', techName]);
   if (isService && invoice.tdsRaw) details.push(['TDS raw water', invoice.tdsRaw]);
   if (isService && invoice.tdsTreated) details.push(['TDS treated', invoice.tdsTreated]);
   if (gst && customer?.gstin) details.push(['Customer GSTIN', customer.gstin]);
@@ -245,7 +263,7 @@ export function buildA4InvoiceHtml(invoice: PrintInvoice): string {
       <div class="cust-name">${esc(customer?.name || 'Walk-in Customer')}</div>
       ${customerAddress ? `<div class="card-line">${esc(customerAddress)}</div>` : ''}
       ${customer?.landmark ? `<div class="card-line">Landmark: ${esc(customer.landmark)}</div>` : ''}
-      ${customer?.phone ? `<div class="card-line">Ph: ${esc(customer.phone)}</div>` : ''}
+      ${customer?.phone ? `<div class="card-line">Ph: ${esc(phonesText(customer))}</div>` : ''}
     </div>
     ${details.length ? `
     <div class="card">
@@ -254,8 +272,8 @@ export function buildA4InvoiceHtml(invoice: PrintInvoice): string {
     </div>` : ''}
   </div>
 
-  ${isService ? `<div class="chips">${SERVICE_CATEGORY_LABELS.map(([key, label]) =>
-    `<span class="chip ${invoice.serviceCategory === key ? 'on' : ''}">${invoice.serviceCategory === key ? '&#10003; ' : ''}${label}</span>`).join('')}</div>` : ''}
+  ${isService ? `<div class="chips">${serviceTypeChips(invoice.serviceCategory).map(([key, label]) =>
+    `<span class="chip ${invoice.serviceCategory === key ? 'on' : ''}">${invoice.serviceCategory === key ? '&#10003; ' : ''}${esc(label)}</span>`).join('')}</div>` : ''}
 
   <table class="items">
     <thead>
@@ -286,6 +304,8 @@ export function buildA4InvoiceHtml(invoice: PrintInvoice): string {
       ${balance > 0.005 ? trow('Balance due', money(balance), 'due') : ''}
     </div>
   </div>
+
+  ${printableNotes(invoice.notes) ? `<div class="notes"><span class="label">Notes</span><br>${esc(printableNotes(invoice.notes))}</div>` : ''}
 
   ${terms.length ? `<div class="terms"><div class="label">Terms &amp; Conditions</div><ol>${terms.map((t) => `<li>${esc(t)}</li>`).join('')}</ol></div>` : ''}
 

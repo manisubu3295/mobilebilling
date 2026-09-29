@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   ShoppingCart, Package, Users, FileText,
-  BarChart2, Settings, LogOut, Store, Menu, X, UserCircle, Landmark, BookOpen, Smartphone,
+  BarChart2, Settings, LogOut, Store, Menu, X, UserCircle, Landmark, BookOpen, Smartphone, ArrowLeft, Home,
   ClipboardList, Wrench, Bell, AlertTriangle, TrendingUp, ClipboardCheck, LayoutDashboard, KeyRound, CalendarClock,
   Globe, UserPlus, ReceiptText,
 } from 'lucide-react';
@@ -15,6 +15,9 @@ import api from '@/lib/api';
 import { ChangePasswordModal } from '@/components/account/ChangePasswordModal';
 import { PrintPreviewHost } from '@/components/common/PrintPreview';
 import { localDateString } from '@/lib/local-date';
+import { loadServiceTypes } from '@/lib/service-types';
+import { roleLandingPage } from '@/lib/role-landing';
+import { usePrintStore } from '@/store/print.store';
 
 interface NavItem {
   href: string;
@@ -90,6 +93,33 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [hasHydrated, isAuthenticated, router]);
 
   const isAdminRole = user?.role === 'SUPER_ADMIN' || user?.role === 'STORE_MANAGER';
+
+  // Inside the Android app there is no browser back button or address bar:
+  // the top bar gets Back + Home, and the phone's back key asks
+  // window.__appBack first (closes the print preview / menu before leaving
+  // the page — see MainActivity.java).
+  const [inApp, setInApp] = useState(false);
+  const home = roleLandingPage(user?.role);
+  useEffect(() => {
+    const cap = (window as any).Capacitor;
+    setInApp(!!cap?.isNativePlatform?.());
+  }, []);
+  useEffect(() => {
+    (window as any).__appBack = () => {
+      const print = usePrintStore.getState();
+      if (print.variants.length) { print.close(); return 'handled'; }
+      if (sidebarOpen) { setSidebarOpen(false); return 'handled'; }
+      if (window.location.pathname === home) return 'home';
+      return '';
+    };
+    (window as any).__appHome = () => router.push(home);
+    return () => { delete (window as any).__appBack; delete (window as any).__appHome; };
+  }, [sidebarOpen, home, router]);
+
+  // Service type names, ready for labels and printed service bills.
+  useEffect(() => {
+    if (isAuthenticated && account?.serviceModuleEnabled) loadServiceTypes();
+  }, [isAuthenticated, account?.serviceModuleEnabled]);
 
   // Notification badge: nearing/overdue AMC visits + unresolved real
   // notifications (service-completion alerts), summed. Computed live on the
@@ -261,7 +291,25 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           >
             <Menu className="h-6 w-6" />
           </button>
-          <div className="flex items-center gap-2 lg:hidden">
+          {inApp && pathname !== home && (
+            <>
+              <button
+                onClick={() => router.back()}
+                aria-label="Back"
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-gray-300 hover:bg-gray-800 hover:text-white"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
+              <button
+                onClick={() => router.push(home)}
+                aria-label="Home"
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-gray-300 hover:bg-gray-800 hover:text-white"
+              >
+                <Home className="h-5 w-5" />
+              </button>
+            </>
+          )}
+          <div className={`items-center gap-2 lg:hidden ${inApp && pathname !== home ? 'hidden' : 'flex'}`}>
             <Store className="h-5 w-5 text-red-400" />
             <span className="font-bold text-sm">Aadhirai Billing</span>
           </div>

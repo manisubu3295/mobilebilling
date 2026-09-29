@@ -1,5 +1,4 @@
-import { IsArray, IsBoolean, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
-import { ServiceCategory } from '@prisma/client';
+import { IsArray, IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PaymentDto } from '../../billing/dto/create-invoice.dto';
 
@@ -42,8 +41,9 @@ export class BillServiceJobDto {
   billNo?: string;
 
   @IsOptional()
-  @IsEnum(ServiceCategory)
-  serviceCategory?: ServiceCategory;
+  @IsString()
+  @MaxLength(40)
+  serviceCategory?: string;
 
   @IsOptional()
   @IsArray()

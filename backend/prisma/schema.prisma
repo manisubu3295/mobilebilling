@@ -117,14 +117,6 @@ enum BillSeries {
 }
 
 // The tick-box row on the technician's paper service bill.
-enum ServiceCategory {
-  WARRANTY
-  OUT_OF_WARRANTY
-  OTHER_SERVICE
-  IRF
-  AMC
-}
-
 enum InvoiceStatus {
   DRAFT
   PAID
@@ -197,6 +189,7 @@ model Store {
   websiteCategories    WebsiteCategory[]
   leads                Lead[]
   customerProducts     CustomerProduct[]
+  serviceTypes         ServiceType[]
 
   @@map("stores")
 }
@@ -298,6 +291,9 @@ model Product {
   store            Store       @relation(fields: [storeId], references: [id], onDelete: Cascade)
   description      String?
   hsnCode          String?     @map("hsn_code")
+  // Printed under the item on bills (e.g. "Pump: 1 year warranty"); copied
+  // onto each bill line, where it can be edited.
+  billNote         String?     @map("bill_note")
   requiresService  Boolean     @default(false) @map("requires_service")
   type             ProductType @default(PHYSICAL)
   isActive         Boolean     @default(true) @map("is_active")
@@ -419,9 +415,39 @@ model Customer {
   warranties       Warranty[]
   quotations       Quotation[]
   customerProducts CustomerProduct[]
+  altPhones        CustomerPhone[]
 
   @@index([phone])
   @@map("customers")
+}
+
+// Extra numbers for a customer (the main one stays on Customer.phone). A
+// number belongs to one customer only, main or alternate.
+model CustomerPhone {
+  id         String   @id @default(cuid())
+  customerId String   @map("customer_id")
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  phone      String   @unique
+  label      String?
+  sortOrder  Int      @default(0) @map("sort_order")
+
+  @@index([customerId])
+  @@map("customer_phones")
+}
+
+// Service type choices on service bills and visits (Settings → Service
+// types). Bills and visits store the key; built-ins use the old fixed codes.
+model ServiceType {
+  id        String  @id @default(cuid())
+  storeId   String  @map("store_id")
+  store     Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  key       String
+  name      String
+  sortOrder Int     @default(0) @map("sort_order")
+  isActive  Boolean @default(true) @map("is_active")
+
+  @@unique([storeId, key])
+  @@map("service_types")
 }
 
 // A product the customer already has that wasn't sold on a bill here (bought
@@ -470,8 +496,11 @@ model Invoice {
   billSeries      BillSeries?      @map("bill_series")
   billFy          String?          @map("bill_fy")
   billNo          String?          @map("bill_no")
-  serviceCategory ServiceCategory? @map("service_category")
+  // ServiceType.key (built-ins: WARRANTY, OUT_OF_WARRANTY, OTHER_SERVICE, IRF, AMC).
+  serviceCategory String?          @map("service_category")
   technicianId    String?          @map("technician_id")
+  // Typed-in technician (temporary / not a user here) when technicianId is empty.
+  technicianName  String?          @map("technician_name")
   technician      User?            @relation("InvoiceTechnician", fields: [technicianId], references: [id])
   tdsRaw          String?          @map("tds_raw")
   tdsTreated      String?          @map("tds_treated")
@@ -524,6 +553,8 @@ model InvoiceItem {
   // Free-typed line text (service bills: "IRF media changed", "Service
   // charges") — printed instead of the product name when set.
   description  String?
+  // Line note printed under the item — the product's bill note, as edited on this bill.
+  note         String?
   // Item cost at the moment of sale, for profit reports. Null on bills made
   // before this was recorded — those fall back to the item's current cost.
   costPrice    Decimal? @map("cost_price") @db.Decimal(10, 2)
@@ -640,6 +671,8 @@ model ServiceJob {
   store                Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
   dueDate              DateTime         @map("due_date")
   assignedToId         String?          @map("assigned_to_id")
+  // Typed-in technician (temporary / not a user here) when assignedToId is empty.
+  assignedToName       String?          @map("assigned_to_name")
   assignedTo           User?            @relation("ServiceJobAssignee", fields: [assignedToId], references: [id])
   assignedAt           DateTime?        @map("assigned_at")
   status               ServiceJobStatus @default(SCHEDULED)
@@ -666,7 +699,7 @@ model ServiceJob {
   requestedBy          User?            @relation("ServiceJobRequester", fields: [requestedById], references: [id])
   requestNote          String?          @map("request_note")
   reviewNote           String?          @map("review_note")
-  serviceCategory      ServiceCategory? @map("service_category")
+  serviceCategory      String?          @map("service_category") // ServiceType.key
   createdAt            DateTime         @default(now()) @map("created_at")
   updatedAt            DateTime         @updatedAt @map("updated_at")
 
@@ -774,6 +807,7 @@ model QuotationItem {
   taxRate     Decimal   @map("tax_rate") @db.Decimal(5, 2)
   taxAmount   Decimal   @map("tax_amount") @db.Decimal(10, 2)
   lineTotal   Decimal   @map("line_total") @db.Decimal(10, 2)
+  note        String?
 
   @@index([quotationId])
   @@map("quotation_items")

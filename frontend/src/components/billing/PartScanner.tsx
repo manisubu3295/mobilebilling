@@ -20,6 +20,7 @@ interface PartResult {
   hsnCode?: string;
   stockQty: number;
   requiresService?: boolean;
+  billNote?: string | null;
   serialUnitId?: string;
   serialNumber?: string;
   batchNumber?: string;
@@ -190,6 +191,7 @@ export function PartScanner() {
       hsnCode: part.hsnCode ?? undefined,
       stockQty: part.type === 'bulk' ? part.stockQty : undefined,
       requiresService: part.requiresService,
+      note: part.billNote ?? undefined,
     });
 
     setInput('');

@@ -7,6 +7,7 @@ import {
   FileDown, FileText, Receipt, FileSpreadsheet,
 } from 'lucide-react';
 import api from '@/lib/api';
+import { phonesText } from '@/lib/print-a4';
 import { isInterState } from '@/lib/print-a4';
 import { localDateString } from '@/lib/local-date';
 import { useAuthStore } from '@/store/auth.store';
@@ -25,7 +26,7 @@ interface DayRow   { date: string; amount: string; count: number; }
 interface OutstandingInvoice {
   id: string;
   invoiceNumber: string;
-  customer: { name: string; phone: string; customFields?: Record<string, any> } | null;
+  customer: { name: string; phone: string; customFields?: Record<string, any>; altPhones?: Array<{ phone: string; label?: string | null }> } | null;
   createdBy: { name: string } | null;
   totalAmount: string;
   paidAmount: string;
@@ -350,7 +351,7 @@ export default function AccountsPage() {
         [
           inv.invoiceNumber,
           esc(inv.customer?.name || 'Walk-in'),
-          esc(inv.customer?.phone || ''),
+          esc(phonesText(inv.customer)),
           inv.totalAmount,
           inv.paidAmount,
           inv.balance,
@@ -813,7 +814,7 @@ export default function AccountsPage() {
                         <p className="font-semibold text-sm text-gray-800">
                           {inv.customer?.name || 'Walk-in Customer'}
                         </p>
-                        {inv.customer?.phone && <p className="text-xs text-gray-500">{inv.customer.phone}</p>}
+                        {inv.customer?.phone && <p className="text-xs text-gray-500">{phonesText(inv.customer)}</p>}
                         <div className="flex justify-between text-xs mt-1">
                           <span className="text-gray-500">Total: <strong>{fmt(inv.totalAmount)}</strong></span>
                           <span className="text-green-600">Paid: <strong>{fmt(inv.paidAmount)}</strong></span>
@@ -846,7 +847,7 @@ export default function AccountsPage() {
                             <td className="px-4 py-3">
                               <p className="font-medium text-gray-800">{inv.customer?.name || 'Walk-in'}</p>
                               {inv.customer?.phone && (
-                                <p className="text-xs text-gray-400">{inv.customer.phone}</p>
+                                <p className="text-xs text-gray-400">{phonesText(inv.customer)}</p>
                               )}
                             </td>
                             <td className="px-4 py-3 text-right font-medium text-gray-800">{fmt(inv.totalAmount)}</td>

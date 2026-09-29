@@ -1,5 +1,5 @@
 import { openPrintPreview } from '@/store/print.store';
-import { buildA4InvoiceHtml, termsLines } from './print-a4';
+import { buildA4InvoiceHtml, phonesText, printableNotes, termsLines } from './print-a4';
 
 export interface PrintInvoice {
   invoiceNumber: string;
@@ -9,6 +9,7 @@ export interface PrintInvoice {
   billType?: 'SALES' | 'SERVICE';
   serviceCategory?: string | null;
   technician?: { name: string } | null;
+  technicianName?: string | null;
   tdsRaw?: string | null;
   tdsTreated?: string | null;
   store: { name: string; address?: string | null; phone?: string | null; gstNumber?: string | null; logoUrl?: string | null };
@@ -22,9 +23,11 @@ export interface PrintInvoice {
     gstin?: string | null;
     cardNo?: string | null;
     customFields?: Record<string, any> | null;
+    altPhones?: Array<{ phone: string; label?: string | null }> | null;
   } | null;
   items: Array<{
     description?: string | null;
+    note?: string | null;
     sku: {
       product: { name: string; partNumber?: string | null; hsnCode?: string | null };
       variantName: string;
@@ -47,6 +50,7 @@ export interface PrintInvoice {
   createdBy?: { name: string } | null;
   gstApplied?: boolean; // undefined (older invoices) is treated as true
   terms?: string | null;
+  notes?: string | null;
 }
 
 const PAYMENT_LABELS: Record<string, string> = {
@@ -66,7 +70,10 @@ function esc(s?: string | null): string {
 }
 
 interface PartyStore { name: string; address?: string | null; phone?: string | null; gstNumber?: string | null }
-interface PartyCustomer { name?: string | null; phone?: string | null; email?: string | null; address?: string | null; gstin?: string | null; cardNo?: string | null }
+interface PartyCustomer {
+  name?: string | null; phone?: string | null; email?: string | null; address?: string | null; gstin?: string | null; cardNo?: string | null;
+  altPhones?: Array<{ phone: string; label?: string | null }> | null;
+}
 
 // Store name + address always print at the top in dark text — the name used
 // to be white on a coloured band, which vanishes when the printer skips
@@ -88,7 +95,7 @@ function customerHtml(customer: PartyCustomer | null | undefined, title: string)
     <div class="section-title">${title}</div>
     <div class="party-name">${esc(customer.name || 'Walk-in Customer')}${customer.cardNo ? ` <span class="card-chip">#${esc(customer.cardNo)}</span>` : ''}</div>
     ${customer.address ? `<div>${esc(customer.address)}</div>` : ''}
-    ${customer.phone ? `<div>Ph: ${esc(customer.phone)}</div>` : ''}
+    ${customer.phone ? `<div>Ph: ${esc(phonesText(customer))}</div>` : ''}
     ${customer.email ? `<div>${esc(customer.email)}</div>` : ''}
     ${customer.gstin ? `<div>GSTIN: ${esc(customer.gstin)}</div>` : ''}
   </div></div>`;
@@ -178,6 +185,7 @@ const RECEIPT_CSS = `
   .item-part    { font-size: 8px; color: #7f1d1d; font-family: monospace; }
   .item-serial  { font-size: 7.5px; color: #555; font-family: monospace; }
   .item-hsn     { font-size: 7.5px; color: #888; }
+  .item-note    { font-size: 8px; color: #92400e; font-style: italic; white-space: pre-wrap; }
   .small-label  { font-size: 7.5px; color: #888; }
   .totals { padding: 5px 10px; border-bottom: 1px dashed #bbb; }
   .total-row {
@@ -242,6 +250,7 @@ function buildHtml(invoice: PrintInvoice): string {
           ${serial?.serialNumber ? `<div class="item-serial">S/N: ${esc(serial.serialNumber)}</div>` : ''}
           ${serial?.batchNumber ? `<div class="item-serial">Batch: ${esc(serial.batchNumber)}</div>` : ''}
           ${item.sku.product.hsnCode ? `<div class="item-hsn">HSN: ${esc(item.sku.product.hsnCode)}</div>` : ''}
+          ${item.note ? `<div class="item-note">${esc(item.note)}</div>` : ''}
         </div>
         <div class="col-qty">${item.quantity}<br><span class="small-label">${esc(item.sku.unit)}</span></div>
         <div class="col-rate">${fmt(item.unitPrice)}</div>
@@ -310,6 +319,8 @@ function buildHtml(invoice: PrintInvoice): string {
     ${balanceHtml}
   </div>
 
+  ${printableNotes(invoice.notes) ? `<div class="terms"><div class="section-title">Notes</div><div class="customer-detail" style="white-space:pre-wrap">${esc(printableNotes(invoice.notes))}</div></div>` : ''}
+
   ${termsBlockHtml(invoice.terms)}
 
   <div class="footer">
@@ -342,8 +353,9 @@ export interface PrintQuotation {
   notes?: string | null;
   terms?: string | null;
   store: { name: string; address?: string | null; phone?: string | null; gstNumber?: string | null };
-  customer?: { name?: string | null; phone?: string | null; email?: string | null; address?: string | null; gstin?: string | null } | null;
+  customer?: PartyCustomer | null;
   items: Array<{
+    note?: string | null;
     sku: {
       product: { name: string; partNumber?: string | null; hsnCode?: string | null };
       variantName: string;
@@ -375,6 +387,7 @@ function buildQuotationHtml(quotation: PrintQuotation): string {
           <div class="item-variant">${esc(item.sku.variantName)}</div>
           ${item.sku.product.partNumber ? `<div class="item-part">Part# ${esc(item.sku.product.partNumber)}</div>` : ''}
           ${item.sku.product.hsnCode ? `<div class="item-hsn">HSN: ${esc(item.sku.product.hsnCode)}</div>` : ''}
+          ${item.note ? `<div class="item-note">${esc(item.note)}</div>` : ''}
         </div>
         <div class="col-qty">${item.quantity}<br><span class="small-label">${esc(item.sku.unit)}</span></div>
         <div class="col-rate">${fmt(item.unitPrice)}</div>

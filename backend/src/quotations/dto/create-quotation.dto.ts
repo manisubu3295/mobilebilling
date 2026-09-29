@@ -9,6 +9,12 @@ export class QuotationItemDto {
   @IsNumber()
   @Min(0.001)
   quantity: number;
+
+  // Line note under the item; left out = the product's bill note.
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
 }
 
 export class CreateQuotationDto {

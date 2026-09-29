@@ -181,6 +181,7 @@ interface DraftItem {
   unitPrice: number;
   taxRate: number;
   requiresService?: boolean;
+  note?: string;
 }
 
 function CreateQuotationModal({ onClose, onSave }: { onClose: () => void; onSave: () => void }) {
@@ -219,6 +220,7 @@ function CreateQuotationModal({ onClose, onSave }: { onClose: () => void; onSave
         skuId: r.skuId, productName: r.productName, variantName: r.variantName, unit: r.unit,
         quantity: 1, unitPrice: parseFloat(r.sellingPrice), taxRate: parseFloat(r.taxRate),
         requiresService: r.requiresService,
+        note: r.billNote ?? '',
       }];
     });
     setQuery('');
@@ -248,7 +250,7 @@ function CreateQuotationModal({ onClose, onSave }: { onClose: () => void; onSave
     try {
       await api.post('/quotations', {
         customerId: customerId || undefined,
-        items: items.map((i) => ({ skuId: i.skuId, quantity: i.quantity })),
+        items: items.map((i) => ({ skuId: i.skuId, quantity: i.quantity, note: i.note })),
         discountType: discountType || undefined,
         discountValue: discountValue ? parseFloat(discountValue) : undefined,
         notes: notes || undefined,
@@ -315,7 +317,7 @@ function CreateQuotationModal({ onClose, onSave }: { onClose: () => void; onSave
           {items.length > 0 && (
             <div className="border rounded-lg divide-y">
               {items.map((i) => (
-                <div key={i.skuId} className="flex items-center gap-2 px-3 py-2 text-sm">
+                <div key={i.skuId} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
                   <div className="flex-1 min-w-0">
                     <p className="font-medium truncate">{i.productName}</p>
                     <p className="text-xs text-gray-500">{i.variantName} · ₹{i.unitPrice}/{i.unit}</p>
@@ -332,6 +334,14 @@ function CreateQuotationModal({ onClose, onSave }: { onClose: () => void; onSave
                   <button onClick={() => removeItem(i.skuId)} className="text-gray-400 hover:text-red-600">
                     <Trash2 className="h-4 w-4" />
                   </button>
+                  <input
+                    value={i.note ?? ''}
+                    onChange={(e) => setItems((prev) => prev.map((x) => (x.skuId === i.skuId ? { ...x, note: e.target.value } : x)))}
+                    placeholder="Note under this item (e.g. pump warranty)"
+                    maxLength={500}
+                    className="basis-full rounded border px-2 py-1 text-xs text-amber-800"
+                    aria-label={`Note for ${i.productName}`}
+                  />
                 </div>
               ))}
             </div>

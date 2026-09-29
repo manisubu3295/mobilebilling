@@ -4,7 +4,9 @@ import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import api from '@/lib/api';
 import { localDateString } from '@/lib/local-date';
-import { FrequencyPicker, SERVICE_TYPES } from '@/components/service/ServiceAdminModals';
+import { FrequencyPicker } from '@/components/service/ServiceAdminModals';
+import { TechChoice, TechnicianPicker } from '@/components/service/TechnicianPicker';
+import { useServiceTypes } from '@/lib/service-types';
 import { ProductSelect, nextServiceAfterToday, startAmc } from './ProductTagger';
 
 // A product the customer already has (tagged, no bill here) — as the customer
@@ -65,7 +67,8 @@ export function ScheduleServiceModal({ customerId, customerName, item, onClose, 
   const [mode, setMode] = useState<'VISIT' | 'AMC'>('VISIT');
   const [staff, setStaff] = useState<Array<{ id: string; name: string }>>([]);
   const [dueDate, setDueDate] = useState(localDateString(new Date(Date.now() + 86400000)));
-  const [tech, setTech] = useState('');
+  const [tech, setTech] = useState<TechChoice>({ id: '', name: '' });
+  const types = useServiceTypes();
   const [type, setType] = useState('');
   const [warrantyMonths, setWarrantyMonths] = useState('12');
   const [frequency, setFrequency] = useState('QUARTERLY');
@@ -92,7 +95,7 @@ export function ScheduleServiceModal({ customerId, customerName, item, onClose, 
       if (mode === 'VISIT') {
         await api.post('/warranty/product-visit', {
           customerProductId: item.id, dueDate,
-          ...(tech ? { assignedToId: tech } : {}),
+          ...(tech.id ? { assignedToId: tech.id } : tech.name.trim() ? { assignedToName: tech.name.trim() } : {}),
           ...(type ? { serviceCategory: type } : {}),
         });
       } else {
@@ -143,16 +146,14 @@ export function ScheduleServiceModal({ customerId, customerName, item, onClose, 
       {mode === 'VISIT' ? (
         <>
           <Field label="Visit date"><input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputCls} /></Field>
-          <Field label="Technician">
-            <select value={tech} onChange={(e) => setTech(e.target.value)} className={inputCls}>
-              <option value="">Assign later</option>
-              {staff.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-            </select>
-          </Field>
+          <div>
+            <span className="mb-1 block text-xs font-medium text-gray-600">Technician</span>
+            <TechnicianPicker staff={staff} value={tech} onChange={setTech} />
+          </div>
           <Field label="Service type (optional)">
             <select value={type} onChange={(e) => setType(e.target.value)} className={inputCls}>
               <option value="">—</option>
-              {SERVICE_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              {types.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
             </select>
           </Field>
           {item.amc && <p className="text-xs text-gray-500">This product has an AMC — this visit is an extra one, outside its regular schedule.</p>}

@@ -4,6 +4,8 @@ import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import api from '@/lib/api';
 import { localDateString } from '@/lib/local-date';
+import { useServiceTypes } from '@/lib/service-types';
+import { TechChoice, TechnicianPicker } from './TechnicianPicker';
 
 // Admin editing for the Service screen: AMC terms, individual visits, extra
 // visits and technicians' service requests.
@@ -21,14 +23,6 @@ export function frequencyLabel(freq: string | null | undefined, months?: number 
   if (freq === 'CUSTOM') return `Every ${months ?? '?'} month${months === 1 ? '' : 's'}`;
   return FREQUENCIES.find(([k]) => k === freq)?.[1] ?? freq;
 }
-
-export const SERVICE_TYPES: Array<[string, string]> = [
-  ['WARRANTY', 'Warranty'],
-  ['OUT_OF_WARRANTY', 'Out of Warranty'],
-  ['OTHER_SERVICE', 'Other Service'],
-  ['IRF', 'IRF'],
-  ['AMC', 'AMC'],
-];
 
 // Frequency select + "every N months" box when Custom is chosen.
 export function FrequencyPicker({ value, months, onChange }: {
@@ -199,6 +193,7 @@ export interface VisitForEdit {
   staffExpenseAmount: string | null;
   staffExpenseNotes: string | null;
   assignedTo: { id: string; name: string } | null;
+  assignedToName?: string | null;
   invoiceId: string | null;
 }
 
@@ -210,8 +205,9 @@ export function VisitEditModal({ visit, staff, title, onClose, onSaved }: {
   const closed = visit.status === 'COMPLETED' || visit.status === 'CANCELLED';
   const [dueDate, setDueDate] = useState(dateIn(visit.dueDate));
   const [visitDate, setVisitDate] = useState(dateIn(visit.visitDate));
-  const [tech, setTech] = useState(visit.assignedTo?.id ?? '');
+  const [tech, setTech] = useState<TechChoice>({ id: visit.assignedTo?.id ?? '', name: visit.assignedTo ? '' : visit.assignedToName ?? '' });
   const [type, setType] = useState(visit.serviceCategory ?? '');
+  const types = useServiceTypes(visit.serviceCategory);
   const [feedback, setFeedback] = useState(visit.customerFeedback ?? '');
   const [charge, setCharge] = useState(visit.customerChargeAmount ?? '');
   const [chargeNotes, setChargeNotes] = useState(visit.customerChargeNotes ?? '');
@@ -229,7 +225,8 @@ export function VisitEditModal({ visit, staff, title, onClose, onSaved }: {
       await api.patch(`/warranty/service-jobs/${visit.id}/admin`, {
         dueDate,
         visitDate: visitDate || null,
-        assignedToId: tech || null,
+        assignedToId: tech.id || null,
+        assignedToName: tech.id ? null : tech.name.trim() || null,
         serviceCategory: type || null,
         customerFeedback: feedback || null,
         customerChargeAmount: charge === '' ? null : +charge,
@@ -283,16 +280,14 @@ export function VisitEditModal({ visit, staff, title, onClose, onSaved }: {
         <Field label="Visited on"><input type="date" value={visitDate} onChange={(e) => setVisitDate(e.target.value)} className={inputCls} /></Field>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Technician">
-          <select value={tech} onChange={(e) => setTech(e.target.value)} className={inputCls + ' bg-white'}>
-            <option value="">Not assigned</option>
-            {staff.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-          </select>
-        </Field>
+        <div>
+          <span className="mb-1 block text-xs font-medium text-gray-600">Technician</span>
+          <TechnicianPicker staff={staff} value={tech} onChange={setTech} emptyLabel="Not assigned" />
+        </div>
         <Field label="Service type">
           <select value={type} onChange={(e) => setType(e.target.value)} className={inputCls + ' bg-white'}>
             <option value="">—</option>
-            {SERVICE_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            {types.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
           </select>
         </Field>
       </div>
@@ -322,8 +317,9 @@ export function AddVisitModal({ amc, staff, onClose, onSaved }: {
   onSaved: () => void;
 }) {
   const [dueDate, setDueDate] = useState(localDateString(new Date(Date.now() + 86400000)));
-  const [tech, setTech] = useState('');
+  const [tech, setTech] = useState<TechChoice>({ id: '', name: '' });
   const [type, setType] = useState('');
+  const types = useServiceTypes();
   const [regular, setRegular] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -334,7 +330,7 @@ export function AddVisitModal({ amc, staff, onClose, onSaved }: {
     try {
       await api.post('/warranty/service-jobs', {
         warrantyId: amc.id, dueDate, isExtra: !regular,
-        ...(tech ? { assignedToId: tech } : {}),
+        ...(tech.id ? { assignedToId: tech.id } : tech.name.trim() ? { assignedToName: tech.name.trim() } : {}),
         ...(type ? { serviceCategory: type } : {}),
       });
       onSaved();
@@ -357,16 +353,14 @@ export function AddVisitModal({ amc, staff, onClose, onSaved }: {
     >
       {error && <p className="rounded bg-red-50 p-2 text-sm text-red-600">{error}</p>}
       <Field label="Due date"><input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputCls} /></Field>
-      <Field label="Technician">
-        <select value={tech} onChange={(e) => setTech(e.target.value)} className={inputCls + ' bg-white'}>
-          <option value="">Assign later</option>
-          {staff.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-        </select>
-      </Field>
+      <div>
+        <span className="mb-1 block text-xs font-medium text-gray-600">Technician</span>
+        <TechnicianPicker staff={staff} value={tech} onChange={setTech} />
+      </div>
       <Field label="Service type (optional)">
         <select value={type} onChange={(e) => setType(e.target.value)} className={inputCls + ' bg-white'}>
           <option value="">—</option>
-          {SERVICE_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          {types.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
         </select>
       </Field>
       <label className="flex items-start gap-2 rounded-lg border p-2 text-sm">
@@ -390,7 +384,7 @@ export function ApproveRequestModal({ request, staff, onClose, onSaved }: {
   request: RequestForReview; staff: Array<{ id: string; name: string }>; onClose: () => void; onSaved: () => void;
 }) {
   const [dueDate, setDueDate] = useState(dateIn(request.dueDate));
-  const [tech, setTech] = useState(request.requestedBy?.id ?? '');
+  const [tech, setTech] = useState<TechChoice>({ id: request.requestedBy?.id ?? '', name: '' });
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -399,7 +393,11 @@ export function ApproveRequestModal({ request, staff, onClose, onSaved }: {
     setSaving(true);
     setError('');
     try {
-      await api.patch(`/warranty/service-requests/${request.id}/approve`, { dueDate, assignedToId: tech || undefined, note: note || undefined });
+      await api.patch(`/warranty/service-requests/${request.id}/approve`, {
+        dueDate,
+        ...(tech.id ? { assignedToId: tech.id } : tech.name.trim() ? { assignedToName: tech.name.trim() } : {}),
+        note: note || undefined,
+      });
       onSaved();
     } catch (e) {
       setError(errMsg(e, 'Could not approve'));
@@ -421,12 +419,78 @@ export function ApproveRequestModal({ request, staff, onClose, onSaved }: {
       {error && <p className="rounded bg-red-50 p-2 text-sm text-red-600">{error}</p>}
       {request.requestNote && <p className="rounded-lg bg-gray-50 p-2 text-sm text-gray-700">&ldquo;{request.requestNote}&rdquo; — {request.requestedBy?.name}</p>}
       <Field label="Visit date"><input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className={inputCls} /></Field>
-      <Field label="Technician">
-        <select value={tech} onChange={(e) => setTech(e.target.value)} className={inputCls + ' bg-white'}>
-          {staff.map((u) => <option key={u.id} value={u.id}>{u.name}{u.id === request.requestedBy?.id ? ' (asked)' : ''}</option>)}
-        </select>
-      </Field>
+      <div>
+        <span className="mb-1 block text-xs font-medium text-gray-600">Technician</span>
+        <TechnicianPicker staff={staff.map((u) => ({ ...u, name: u.id === request.requestedBy?.id ? `${u.name} (asked)` : u.name }))} value={tech} onChange={setTech} emptyLabel="The technician who asked" />
+      </div>
       <Field label="Note to technician (optional)"><input value={note} onChange={(e) => setNote(e.target.value)} className={inputCls} /></Field>
+    </Shell>
+  );
+}
+
+// Admin closes a visit on the technician's behalf (e.g. a temporary technician
+// with no login): who did it, when, feedback, expense — then optionally bills it.
+export function CloseVisitModal({ visit, staff, title, onClose, onSaved, onBill }: {
+  visit: { id: string; assignedTo: { id: string; name: string } | null; assignedToName?: string | null; invoiceId?: string | null; invoice?: unknown };
+  staff: Array<{ id: string; name: string }>;
+  title: string;
+  onClose: () => void;
+  onSaved: () => void;
+  onBill?: (jobId: string) => void;
+}) {
+  const initial: TechChoice = { id: visit.assignedTo?.id ?? '', name: visit.assignedTo ? '' : visit.assignedToName ?? '' };
+  const [tech, setTech] = useState<TechChoice>(initial);
+  const [visitDate, setVisitDate] = useState(localDateString());
+  const [feedback, setFeedback] = useState('');
+  const [expense, setExpense] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const billed = !!(visit.invoiceId || visit.invoice);
+
+  const submit = async (thenBill: boolean) => {
+    if (!tech.id && !tech.name.trim()) { setError('Choose the technician who did the visit, or type their name.'); return; }
+    setSaving(true);
+    setError('');
+    try {
+      if (tech.id !== initial.id || tech.name.trim() !== initial.name) {
+        await api.patch(`/warranty/service-jobs/${visit.id}/assign`, tech.id ? { assignedToId: tech.id } : { assignedToName: tech.name.trim() });
+      }
+      await api.patch(`/warranty/service-jobs/${visit.id}/close`, {
+        visitDate,
+        ...(feedback.trim() ? { customerFeedback: feedback.trim() } : {}),
+        ...(expense !== '' ? { staffExpenseAmount: +expense } : {}),
+      });
+      if (thenBill && onBill) onBill(visit.id);
+      else onSaved();
+    } catch (e) {
+      setError(errMsg(e, 'Could not close the visit'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Shell
+      title="Close visit"
+      subtitle={title}
+      onClose={onClose}
+      footer={<>
+        <button onClick={onClose} className="rounded-lg border px-3 py-2 text-sm text-gray-600 hover:bg-gray-50">Cancel</button>
+        <button onClick={() => submit(false)} disabled={saving} className="flex-1 rounded-lg border border-green-600 py-2 text-sm font-semibold text-green-700 hover:bg-green-50 disabled:opacity-50">{saving ? 'Saving…' : 'Close visit'}</button>
+        {onBill && !billed && (
+          <button onClick={() => submit(true)} disabled={saving} className="flex-1 rounded-lg bg-red-700 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50">Close &amp; make bill</button>
+        )}
+      </>}
+    >
+      {error && <p className="rounded bg-red-50 p-2 text-sm text-red-600">{error}</p>}
+      <div>
+        <span className="mb-1 block text-xs font-medium text-gray-600">Technician who did the visit</span>
+        <TechnicianPicker staff={staff} value={tech} onChange={setTech} emptyLabel="Select…" />
+      </div>
+      <Field label="Visited on"><input type="date" value={visitDate} max={localDateString()} onChange={(e) => setVisitDate(e.target.value)} className={inputCls} /></Field>
+      <Field label="Customer feedback (optional)"><textarea rows={2} value={feedback} onChange={(e) => setFeedback(e.target.value)} className={inputCls} /></Field>
+      <Field label="Technician expense ₹ (optional)"><input type="number" min={0} value={expense} onChange={(e) => setExpense(e.target.value)} className={inputCls} /></Field>
+      <p className="text-xs text-gray-500">A regular AMC visit books the next one when it is closed.</p>
     </Shell>
   );
 }

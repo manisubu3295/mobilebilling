@@ -11,9 +11,10 @@ import {
   AdminCreateServiceJobDto, AdminUpdateServiceJobDto, ApproveServiceRequestDto, CreateServiceRequestDto, RejectServiceRequestDto,
 } from './dto/service-admin.dto';
 import { UpdateWarrantyCardDto } from './dto/warranty-card.dto';
-import { Role, ServiceFrequency, ServiceJobStatus, WarrantyStatus, AuditAction, InvoiceStatus, ProductType, NotificationType, BillType, BillSeries, ServiceCategory } from '@prisma/client';
+import { Role, ServiceFrequency, ServiceJobStatus, WarrantyStatus, AuditAction, InvoiceStatus, ProductType, NotificationType, BillType, BillSeries } from '@prisma/client';
 import { assignBillNo, nextInvoiceNumber } from '../billing/bill-numbers';
 import { resolveTerms } from '../billing/bill-terms';
+import { assertServiceType } from '../service-types/service-types';
 import { assignMissingCardNumbers } from '../customers/card-numbers';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
@@ -33,6 +34,15 @@ function addFrequency(date: Date, frequency: ServiceFrequency, customMonths?: nu
   return next;
 }
 
+// A visit goes to a staff technician (a user) or a typed-in name (temporary
+// technician, not a user) — never both. Empty = not assigned.
+function assignment(assignedToId?: string | null, assignedToName?: string | null) {
+  const name = assignedToName?.trim();
+  if (assignedToId) return { assignedToId, assignedToName: null, assignedAt: new Date(), status: ServiceJobStatus.ASSIGNED };
+  if (name) return { assignedToId: null, assignedToName: name, assignedAt: new Date(), status: ServiceJobStatus.ASSIGNED };
+  return null;
+}
+
 const OPEN_JOB_STATUSES = [ServiceJobStatus.SCHEDULED, ServiceJobStatus.ASSIGNED, ServiceJobStatus.IN_PROGRESS];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -42,12 +52,12 @@ const endOfDay = (d: Date) => new Date(d.getTime() + 24 * 60 * 60 * 1000 - 1);
 
 // Everything the report drill-downs show about one visit.
 const SERVICE_REPORT_JOB_SELECT = {
-  id: true, assignedToId: true, status: true, dueDate: true, visitDate: true, closedAt: true,
+  id: true, assignedToId: true, assignedToName: true, status: true, dueDate: true, visitDate: true, closedAt: true,
   isExtra: true, serviceCategory: true, requestNote: true, customerFeedback: true, staffExpenseAmount: true,
   warranty: {
     select: {
       id: true, serviceFrequency: true, frequencyMonths: true,
-      customer: { select: { id: true, name: true, phone: true, cardNo: true, address: true, city: true, landmark: true } },
+      customer: { select: { id: true, name: true, phone: true, cardNo: true, address: true, city: true, landmark: true, altPhones: { select: { phone: true, label: true }, orderBy: { sortOrder: 'asc' as const } } } },
       product: { select: { name: true } },
     },
   },
@@ -61,6 +71,7 @@ function reportJob(j: ReportJobRow) {
   return {
     id: j.id,
     assignedToId: j.assignedToId,
+    assignedToName: j.assignedToName,
     status: j.status,
     dueDate: j.dueDate,
     visitDate: j.visitDate,
@@ -88,7 +99,7 @@ function reportJob(j: ReportJobRow) {
 }
 
 const warrantyInclude = {
-  customer: { select: { id: true, name: true, phone: true, address: true, cardNo: true } },
+  customer: { select: { id: true, name: true, phone: true, address: true, cardNo: true, altPhones: { select: { phone: true, label: true }, orderBy: { sortOrder: 'asc' as const } } } },
   // Always present — the reliable source for "what product is this AMC for",
   // whether or not the warranty came from an actual sale in this system.
   product: { select: { id: true, name: true, brand: true } },
@@ -141,7 +152,7 @@ export class WarrantyService {
                   isExtra: true, serviceCategory: true, customerFeedback: true,
                   customerChargeAmount: true, customerChargeNotes: true,
                   staffExpenseAmount: true, staffExpenseNotes: true,
-                  requestNote: true, reviewNote: true, remindedAt: true, invoiceId: true,
+                  requestNote: true, reviewNote: true, remindedAt: true, invoiceId: true, assignedToName: true,
                   assignedTo: { select: { id: true, name: true } },
                   requestedBy: { select: { id: true, name: true } },
                   invoice: { select: { id: true, billNo: true, invoiceNumber: true, totalAmount: true } },
@@ -438,6 +449,7 @@ export class WarrantyService {
   async createProductVisit(storeId: string, userId: string, dto: CreateProductVisitDto) {
     const owned = await this._customerProduct(storeId, dto.customerProductId);
     if (dto.assignedToId) await this._assertTechnician(storeId, dto.assignedToId);
+    await assertServiceType(this.prisma, storeId, dto.serviceCategory);
 
     const job = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.warranty.findFirst({
@@ -463,10 +475,8 @@ export class WarrantyService {
           storeId,
           dueDate: new Date(dto.dueDate),
           isExtra: true,
-          serviceCategory: dto.serviceCategory ?? null,
-          ...(dto.assignedToId
-            ? { assignedToId: dto.assignedToId, assignedAt: new Date(), status: ServiceJobStatus.ASSIGNED }
-            : {}),
+          serviceCategory: dto.serviceCategory || null,
+          ...(assignment(dto.assignedToId, dto.assignedToName) ?? {}),
         },
         include: serviceJobInclude,
       });
@@ -604,6 +614,7 @@ export class WarrantyService {
     });
     if (!warranty) throw new NotFoundException('Active warranty not found');
     if (dto.assignedToId) await this._assertTechnician(storeId, dto.assignedToId);
+    await assertServiceType(this.prisma, storeId, dto.serviceCategory);
 
     const job = await this.prisma.serviceJob.create({
       data: {
@@ -611,10 +622,8 @@ export class WarrantyService {
         storeId,
         dueDate: new Date(dto.dueDate),
         isExtra: dto.isExtra ?? true,
-        serviceCategory: dto.serviceCategory ?? null,
-        ...(dto.assignedToId
-          ? { assignedToId: dto.assignedToId, assignedAt: new Date(), status: ServiceJobStatus.ASSIGNED }
-          : {}),
+        serviceCategory: dto.serviceCategory || null,
+        ...(assignment(dto.assignedToId, dto.assignedToName) ?? {}),
       },
       include: serviceJobInclude,
     });
@@ -709,17 +718,16 @@ export class WarrantyService {
     const job = await this.prisma.serviceJob.findFirst({ where: { id: jobId, storeId } });
     if (!job) throw new NotFoundException('Service request not found');
     if (job.status !== ServiceJobStatus.REQUESTED) throw new BadRequestException('This request has already been handled');
-    const assignee = dto.assignedToId ?? job.requestedById;
-    if (!assignee) throw new BadRequestException('Choose a technician for this visit');
-    await this._assertTechnician(storeId, assignee);
+    const typed = !dto.assignedToId && dto.assignedToName?.trim() ? dto.assignedToName.trim() : null;
+    const assignee = typed ? null : dto.assignedToId ?? job.requestedById;
+    if (!assignee && !typed) throw new BadRequestException('Choose a technician for this visit');
+    if (assignee) await this._assertTechnician(storeId, assignee);
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.serviceJob.update({
         where: { id: jobId },
         data: {
-          status: ServiceJobStatus.ASSIGNED,
-          assignedToId: assignee,
-          assignedAt: new Date(),
+          ...assignment(assignee, typed)!,
           ...(dto.dueDate ? { dueDate: new Date(dto.dueDate) } : {}),
           reviewNote: dto.note?.trim() || null,
         },
@@ -733,7 +741,7 @@ export class WarrantyService {
             serviceJobId: jobId,
             recipientUserId: job.requestedById,
             title: `Request approved — ${updated.warranty.product.name}`,
-            body: `${updated.warranty.customer.name} · visit on ${updated.dueDate.toLocaleDateString('en-IN', { dateStyle: 'medium' })}${assignee !== job.requestedById ? ` · assigned to ${updated.assignedTo?.name}` : ''}${updated.reviewNote ? ` · "${updated.reviewNote}"` : ''}`,
+            body: `${updated.warranty.customer.name} · visit on ${updated.dueDate.toLocaleDateString('en-IN', { dateStyle: 'medium' })}${assignee !== job.requestedById ? ` · assigned to ${updated.assignedTo?.name ?? updated.assignedToName}` : ''}${updated.reviewNote ? ` · "${updated.reviewNote}"` : ''}`,
           },
         });
       }
@@ -785,12 +793,20 @@ export class WarrantyService {
     const job = await this.prisma.serviceJob.findFirst({ where: { id: jobId, storeId } });
     if (!job) throw new NotFoundException('Service job not found');
     if (dto.assignedToId) await this._assertTechnician(storeId, dto.assignedToId);
+    await assertServiceType(this.prisma, storeId, dto.serviceCategory);
+
+    // A typed name replaces the staff technician (and the other way round).
+    const typedName = dto.assignedToName?.trim() || null;
+    const assigneeChange = dto.assignedToId !== undefined || dto.assignedToName !== undefined
+      ? { assignedToId: dto.assignedToId || null, assignedToName: dto.assignedToId ? null : typedName }
+      : null;
+    const hasAssignee = assigneeChange ? !!(assigneeChange.assignedToId || assigneeChange.assignedToName) : !!(job.assignedToId || job.assignedToName);
 
     const closed = job.status === ServiceJobStatus.COMPLETED || job.status === ServiceJobStatus.CANCELLED;
     let status = job.status;
-    if (dto.reopen && closed) status = dto.assignedToId ?? job.assignedToId ? ServiceJobStatus.ASSIGNED : ServiceJobStatus.SCHEDULED;
-    if (dto.assignedToId !== undefined && (status === ServiceJobStatus.SCHEDULED || status === ServiceJobStatus.ASSIGNED)) {
-      status = dto.assignedToId ? ServiceJobStatus.ASSIGNED : ServiceJobStatus.SCHEDULED;
+    if (dto.reopen && closed) status = hasAssignee ? ServiceJobStatus.ASSIGNED : ServiceJobStatus.SCHEDULED;
+    if (assigneeChange && (status === ServiceJobStatus.SCHEDULED || status === ServiceJobStatus.ASSIGNED)) {
+      status = hasAssignee ? ServiceJobStatus.ASSIGNED : ServiceJobStatus.SCHEDULED;
     }
     const newAssignee = dto.assignedToId !== undefined && dto.assignedToId !== job.assignedToId ? dto.assignedToId : undefined;
     const d = (v?: string | null) => (v === undefined ? undefined : v ? new Date(v) : null);
@@ -802,8 +818,8 @@ export class WarrantyService {
           status,
           ...(dto.reopen && closed ? { closedAt: null } : {}),
           ...(dto.dueDate ? { dueDate: new Date(dto.dueDate) } : {}),
-          ...(dto.assignedToId !== undefined ? { assignedToId: dto.assignedToId, assignedAt: dto.assignedToId ? new Date() : null } : {}),
-          ...(dto.serviceCategory !== undefined ? { serviceCategory: dto.serviceCategory } : {}),
+          ...(assigneeChange ? { ...assigneeChange, assignedAt: hasAssignee ? new Date() : null } : {}),
+          ...(dto.serviceCategory !== undefined ? { serviceCategory: dto.serviceCategory || null } : {}),
           ...(dto.visitDate !== undefined ? { visitDate: d(dto.visitDate) } : {}),
           ...(dto.customerFeedback !== undefined ? { customerFeedback: dto.customerFeedback } : {}),
           ...(dto.customerChargeAmount !== undefined ? { customerChargeAmount: dto.customerChargeAmount } : {}),
@@ -896,6 +912,7 @@ export class WarrantyService {
     });
     if (!job) throw new NotFoundException('Service job not found');
     if (job.invoiceId) throw new BadRequestException('This job has already been billed');
+    await assertServiceType(this.prisma, storeId, dto.serviceCategory);
 
     const laborTotal = job.customerChargeAmount ?? new Decimal(0);
     const extraLines = dto.extraLines ?? [];
@@ -994,8 +1011,9 @@ export class WarrantyService {
           invoiceNumber,
           billType: BillType.SERVICE,
           ...bill,
-          serviceCategory: dto.serviceCategory ?? ServiceCategory.WARRANTY,
+          serviceCategory: dto.serviceCategory || job.serviceCategory || 'WARRANTY',
           technicianId: job.assignedToId,
+          technicianName: job.assignedToId ? null : job.assignedToName,
           tdsRaw: dto.tdsRaw?.trim() || null,
           tdsTreated: dto.tdsTreated?.trim() || null,
           storeId,
@@ -1126,7 +1144,7 @@ export class WarrantyService {
     return { removed: true };
   }
 
-  async assignServiceJob(jobId: string, storeId: string, assignedToId: string) {
+  async assignServiceJob(jobId: string, storeId: string, assignedToId?: string, assignedToName?: string) {
     const job = await this.prisma.serviceJob.findFirst({ where: { id: jobId, storeId } });
     if (!job) throw new NotFoundException('Service job not found');
     if (job.status === ServiceJobStatus.COMPLETED || job.status === ServiceJobStatus.CANCELLED) {
@@ -1135,18 +1153,16 @@ export class WarrantyService {
     if (job.status === ServiceJobStatus.REQUESTED) {
       throw new BadRequestException('Approve this service request first');
     }
-    await this._assertTechnician(storeId, assignedToId);
+    if (assignedToId) await this._assertTechnician(storeId, assignedToId);
+    const data = assignment(assignedToId, assignedToName);
+    if (!data) throw new BadRequestException('Choose a technician or type a name');
 
     const updated = await this.prisma.serviceJob.update({
       where: { id: jobId },
-      data: {
-        assignedToId,
-        assignedAt: new Date(),
-        status: job.status === ServiceJobStatus.IN_PROGRESS ? job.status : ServiceJobStatus.ASSIGNED,
-      },
+      data: { ...data, status: job.status === ServiceJobStatus.IN_PROGRESS ? job.status : ServiceJobStatus.ASSIGNED },
       include: serviceJobInclude,
     });
-    if (assignedToId !== job.assignedToId) await this._notifyAssigned(this.prisma, updated);
+    if (assignedToId && assignedToId !== job.assignedToId) await this._notifyAssigned(this.prisma, updated);
     return updated;
   }
 
@@ -1231,7 +1247,7 @@ export class WarrantyService {
             // The same technician keeps the customer unless an admin changes it.
             data: {
               warrantyId: job.warrantyId, storeId, dueDate: nextDueDate,
-              ...(job.assignedToId ? { assignedToId: job.assignedToId, assignedAt: new Date(), status: ServiceJobStatus.ASSIGNED } : {}),
+              ...(assignment(job.assignedToId, job.assignedToName) ?? {}),
             },
             include: serviceJobInclude,
           })
@@ -1280,8 +1296,8 @@ export class WarrantyService {
       totalExpense += expense;
       totalCharge += charge;
 
-      const staffKey = job.assignedTo?.id ?? 'unassigned';
-      const staffName = job.assignedTo?.name ?? 'Unassigned';
+      const staffKey = job.assignedTo?.id ?? (job.assignedToName ? `temp:${job.assignedToName}` : 'unassigned');
+      const staffName = job.assignedTo?.name ?? (job.assignedToName ? `${job.assignedToName} (temp)` : 'Unassigned');
       const staffEntry = byStaff.get(staffKey) ?? { staffId: staffKey, staffName, expense: 0, charge: 0, jobCount: 0 };
       staffEntry.expense += expense;
       staffEntry.charge += charge;
@@ -1329,22 +1345,29 @@ export class WarrantyService {
       this.prisma.serviceJob.findMany({
         where: {
           storeId,
-          assignedToId: { not: null },
           status: { notIn: [ServiceJobStatus.REQUESTED, ServiceJobStatus.CANCELLED] },
-          OR: [
-            { dueDate: { gte: from, lte: to } },
-            { status: ServiceJobStatus.COMPLETED, closedAt: { gte: from, lte: to } },
-            { status: { in: OPEN_JOB_STATUSES }, dueDate: { lt: now } },
+          AND: [
+            { OR: [{ assignedToId: { not: null } }, { assignedToName: { not: null } }] },
+            {
+              OR: [
+                { dueDate: { gte: from, lte: to } },
+                { status: ServiceJobStatus.COMPLETED, closedAt: { gte: from, lte: to } },
+                { status: { in: OPEN_JOB_STATUSES }, dueDate: { lt: now } },
+              ],
+            },
           ],
         },
         orderBy: { dueDate: 'asc' },
         select: SERVICE_REPORT_JOB_SELECT,
       }),
       this.prisma.invoice.findMany({
-        where: { storeId, billType: 'SERVICE', technicianId: { not: null }, createdAt: { gte: from, lte: to }, status: { not: 'CANCELLED' } },
+        where: {
+          storeId, billType: 'SERVICE', createdAt: { gte: from, lte: to }, status: { not: 'CANCELLED' },
+          OR: [{ technicianId: { not: null } }, { technicianName: { not: null } }],
+        },
         orderBy: { createdAt: 'desc' },
         select: {
-          id: true, billNo: true, invoiceNumber: true, createdAt: true, totalAmount: true, paidAmount: true, technicianId: true,
+          id: true, billNo: true, invoiceNumber: true, createdAt: true, totalAmount: true, paidAmount: true, technicianId: true, technicianName: true,
           customer: { select: { id: true, name: true, phone: true, cardNo: true } },
         },
       }),
@@ -1370,15 +1393,27 @@ export class WarrantyService {
       };
     });
 
-    const rows = staff.map((u) => {
-      const mine = items.filter((j) => j.assignedToId === u.id);
-      const myBills = bills.filter((b) => b.technicianId === u.id);
+    // Staff users, then typed-in (temporary) technicians found on visits / bills.
+    const tempNames = new Set<string>();
+    for (const j of items) if (!j.assignedToId && j.assignedToName) tempNames.add(j.assignedToName);
+    for (const b of bills) if (!b.technicianId && b.technicianName) tempNames.add(b.technicianName);
+    const people = [
+      ...staff.map((u) => ({ ...u, temp: false })),
+      ...[...tempNames].sort().map((n) => ({ id: `temp:${n}`, name: n, phone: null as string | null, isActive: true, temp: true })),
+    ];
+    const isMine = (p: { id: string; name: string; temp: boolean }, id: string | null, name: string | null) =>
+      p.temp ? !id && name === p.name : id === p.id;
+
+    const rows = people.map((u) => {
+      const mine = items.filter((j) => isMine(u, j.assignedToId, j.assignedToName));
+      const myBills = bills.filter((b) => isMine(u, b.technicianId, b.technicianName));
       const done = mine.filter((j) => j.flags.done);
       return {
         staffId: u.id,
         name: u.name,
         phone: u.phone,
         isActive: u.isActive,
+        temp: u.temp,
         assigned: mine.filter((j) => j.flags.inPeriod).length,
         todo: mine.filter((j) => j.flags.todo).length,
         completed: done.length,
@@ -1424,12 +1459,13 @@ export class WarrantyService {
             ? [{ OR: [
                 { name: { contains: search, mode: 'insensitive' as const } },
                 { phone: { contains: search } },
+                { altPhones: { some: { phone: { contains: search } } } },
                 { cardNo: { contains: search } },
               ] }]
             : []),
         ],
       },
-      select: { id: true, name: true, phone: true, cardNo: true, address: true, city: true },
+      select: { id: true, name: true, phone: true, cardNo: true, address: true, city: true, altPhones: { select: { phone: true, label: true }, orderBy: { sortOrder: 'asc' as const } } },
       orderBy: { name: 'asc' },
       take: 500,
     });
@@ -1441,7 +1477,7 @@ export class WarrantyService {
           id: true, customerId: true, status: true, product: { select: { name: true } },
           serviceJobs: {
             where: { status: { notIn: [ServiceJobStatus.REQUESTED, ServiceJobStatus.CANCELLED] } },
-            select: { id: true, status: true, dueDate: true, closedAt: true, assignedTo: { select: { id: true, name: true } } },
+            select: { id: true, status: true, dueDate: true, closedAt: true, assignedToName: true, assignedTo: { select: { id: true, name: true } } },
           },
         },
       }),
@@ -1458,7 +1494,10 @@ export class WarrantyService {
       const done = jobs.filter((j) => j.status === ServiceJobStatus.COMPLETED && j.closedAt);
       const inPeriod = done.filter((j) => j.closedAt! >= from && j.closedAt! <= to);
       const techs = new Map<string, string>();
-      for (const j of [...open, ...inPeriod]) if (j.assignedTo) techs.set(j.assignedTo.id, j.assignedTo.name);
+      for (const j of [...open, ...inPeriod]) {
+        if (j.assignedTo) techs.set(j.assignedTo.id, j.assignedTo.name);
+        else if (j.assignedToName) techs.set(`temp:${j.assignedToName}`, `${j.assignedToName} (temp)`);
+      }
       const bills = invoices.filter((i) => i.customerId === c.id);
       const next = open[0];
       return {
@@ -1466,11 +1505,11 @@ export class WarrantyService {
         amcs: amcs.map((w) => ({ id: w.id, product: w.product.name, status: w.status })),
         activeAmcs: amcs.filter((w) => w.status === WarrantyStatus.ACTIVE).length,
         nextVisit: next
-          ? { id: next.id, dueDate: next.dueDate, status: next.status, product: next.product, technician: next.assignedTo?.name ?? null, overdue: endOfDay(next.dueDate) < now }
+          ? { id: next.id, dueDate: next.dueDate, status: next.status, product: next.product, technician: next.assignedTo?.name ?? (next.assignedToName ? `${next.assignedToName} (temp)` : null), overdue: endOfDay(next.dueDate) < now }
           : null,
         openVisits: open.length,
         overdueVisits: open.filter((j) => endOfDay(j.dueDate) < now).length,
-        unassignedVisits: open.filter((j) => !j.assignedTo).length,
+        unassignedVisits: open.filter((j) => !j.assignedTo && !j.assignedToName).length,
         visitsInPeriod: inPeriod.length,
         lastVisit: done.reduce<Date | null>((m, j) => (!m || j.closedAt! > m ? j.closedAt! : m), null),
         technicians: Array.from(techs, ([id, name]) => ({ id, name })),
@@ -1531,7 +1570,7 @@ export class WarrantyService {
         this.prisma.serviceJob.count({ where: { ...where, dueDate: { ...where.dueDate, lt: now } } }),
         this.prisma.serviceJob.count({ where: { ...where, dueDate: { ...where.dueDate, gte: fromDate && fromDate > now ? fromDate : now } } }),
         // A technician only sees their own visits, so none are unassigned.
-        isStaff ? Promise.resolve(0) : this.prisma.serviceJob.count({ where: { ...where, assignedToId: null } }),
+        isStaff ? Promise.resolve(0) : this.prisma.serviceJob.count({ where: { ...where, assignedToId: null, assignedToName: null } }),
       ]);
       return { items: [], overdueCount, upcomingCount, unassignedCount, daysAhead: effectiveDays };
     }

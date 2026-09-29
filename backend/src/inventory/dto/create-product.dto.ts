@@ -1,4 +1,5 @@
 import {
+  MaxLength,
   IsArray,
   IsBoolean,
   IsEnum,
@@ -78,6 +79,12 @@ export class CreateProductDto {
   @IsOptional()
   @IsString()
   hsnCode?: string;
+
+  // Printed under the item on bills (e.g. "Pump: 1 year warranty").
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  billNote?: string;
 
   // Service module: opt this product into the warranty/service-job workflow
   // when it's sold (e.g. water purifiers, not accessories/consumables).

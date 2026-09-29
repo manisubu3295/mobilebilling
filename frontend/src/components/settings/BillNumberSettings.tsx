@@ -94,6 +94,7 @@ export function BillNumberSettings({ canEdit, showService }: { canEdit: boolean;
         ))}
       </div>
       {message && <p className={`text-sm ${message.ok ? 'text-green-700' : 'text-red-600'}`}>{message.text}</p>}
+      <MissingNumbers series={visible.filter((r) => r.key !== 'CARD').map((r) => r.key)} />
       {canEdit && (
         <div className="flex flex-wrap gap-2">
           <button onClick={save} disabled={saving}
@@ -157,6 +158,51 @@ export function WarrantyCardSettings({ initial, canEdit }: { initial: string; ca
           className="flex items-center gap-2 px-4 py-2 bg-red-700 text-white rounded-lg text-sm font-medium hover:bg-red-800 disabled:opacity-50">
           <Save className="h-4 w-4" /> {saving ? 'Saving…' : 'Save Terms'}
         </button>
+      )}
+    </div>
+  );
+}
+
+interface Gaps { series: SeqKey; fy: string; first: string | null; last: string | null; missing: string[]; missingCount: number }
+
+// Numbers never used between the first and last bill of each series — e.g.
+// paper service bills a technician hasn't handed in yet.
+function MissingNumbers({ series }: { series: SeqKey[] }) {
+  const [gaps, setGaps] = useState<Gaps[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const key = series.join(',');
+
+  useEffect(() => {
+    if (!open) return;
+    Promise.all(key.split(',').filter(Boolean).map((s) => api.get<Gaps>('/billing/bill-numbers/gaps', { params: { series: s } }).then((r) => r.data)))
+      .then(setGaps)
+      .catch(() => setGaps([]));
+  }, [open, key]);
+
+  return (
+    <div className="rounded-lg border">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center justify-between px-3 py-2 text-left text-sm font-medium text-gray-700">
+        Missing bill numbers
+        <span className="text-xs text-gray-400">{open ? 'Hide' : 'Check'}</span>
+      </button>
+      {open && (
+        <div className="space-y-2 border-t px-3 py-2 text-sm">
+          {gaps === null ? <p className="text-gray-400">Checking…</p> : gaps.map((g) => (
+            <div key={g.series}>
+              <p className="font-medium text-gray-800">
+                {LABELS[g.series].title}
+                {g.first && <span className="ml-1 text-xs font-normal text-gray-500">No. {g.first} – {g.last}</span>}
+              </p>
+              {g.missingCount === 0 ? (
+                <p className="text-xs text-green-700">{g.first ? 'No gaps' : 'No bills yet'}</p>
+              ) : (
+                <p className="text-xs text-amber-800">
+                  {g.missingCount} missing: {g.missing.join(', ')}{g.missingCount > g.missing.length ? '…' : ''}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );

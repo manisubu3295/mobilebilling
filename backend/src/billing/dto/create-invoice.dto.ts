@@ -14,7 +14,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { Type } from 'class-transformer';
-import { BillType, PaymentMode, ServiceCategory } from '@prisma/client';
+import { BillType, PaymentMode } from '@prisma/client';
 
 export class InvoiceItemDto {
   // Omitted for a free-typed line (service bills: "IRF media changed",
@@ -29,6 +29,12 @@ export class InvoiceItemDto {
   @IsString()
   @MaxLength(300)
   description?: string;
+
+  // Line note printed under the item. Left out = the product's bill note.
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
 
   // Price before GST. Only honoured on service bills and free-typed lines —
   // counter sales always bill at the SKU's selling price.
@@ -136,12 +142,19 @@ export class CreateInvoiceDto {
   billNo?: string;
 
   @IsOptional()
-  @IsEnum(ServiceCategory)
-  serviceCategory?: ServiceCategory;
+  @IsString()
+  @MaxLength(40)
+  serviceCategory?: string;
 
   @IsOptional()
   @IsString()
   technicianId?: string;
+
+  // Typed-in technician (temporary, not a user here).
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  technicianName?: string;
 
   @IsOptional()
   @IsString()

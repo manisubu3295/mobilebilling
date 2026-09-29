@@ -20,6 +20,7 @@ interface History {
   customer: {
     id: string; name: string; phone: string; email: string | null; address: string | null; city: string | null;
     landmark: string | null; gstin: string | null; cardNo: string | null; isActive: boolean; createdAt: string;
+    altPhones?: Array<{ phone: string; label: string | null }>;
   };
   summary: {
     totalBusiness: number; paid: number; outstanding: number;
@@ -137,6 +138,16 @@ export default function CustomerHistoryPage() {
               <a href={waHref(c.phone)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-green-600 hover:underline">
                 <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
               </a>
+              {(c.altPhones ?? []).map((p) => (
+                <span key={p.phone} className="flex items-center gap-2">
+                  <a href={`tel:${p.phone}`} className="flex items-center gap-1 text-blue-600 hover:underline">
+                    <Phone className="h-3.5 w-3.5" /> {p.phone}{p.label && <span className="text-xs text-gray-500">({p.label})</span>}
+                  </a>
+                  <a href={waHref(p.phone)} target="_blank" rel="noopener noreferrer" className="text-green-600 hover:underline" aria-label={`WhatsApp ${p.phone}`}>
+                    <MessageCircle className="h-3.5 w-3.5" />
+                  </a>
+                </span>
+              ))}
               {c.address && (
                 <a
                   href={`https://maps.google.com/?q=${encodeURIComponent([c.address, c.city].filter(Boolean).join(', '))}`}

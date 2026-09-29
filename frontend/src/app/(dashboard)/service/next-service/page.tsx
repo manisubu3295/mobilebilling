@@ -6,6 +6,9 @@ import { BellRing, CalendarClock, Check, MapPin, MessageCircle, Phone, Search, U
 import api from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 import { localDateString } from '@/lib/local-date';
+import { techLabel } from '@/components/service/TechnicianPicker';
+import { CloseVisitModal } from '@/components/service/ServiceAdminModals';
+import { useRouter } from 'next/navigation';
 
 interface DueJob {
   id: string;
@@ -15,8 +18,13 @@ interface DueJob {
   remindedAt: string | null;
   remindedBy: { id: string; name: string } | null;
   assignedTo: { id: string; name: string } | null;
+  assignedToName?: string | null;
+  invoice?: unknown;
   warranty: {
-    customer: { id: string; name: string; phone: string; address: string | null; cardNo?: string | null };
+    customer: {
+      id: string; name: string; phone: string; address: string | null; cardNo?: string | null;
+      altPhones?: Array<{ phone: string; label: string | null }>;
+    };
     product: { name: string };
   };
 }
@@ -51,6 +59,8 @@ const waHref = (phone: string, text: string) =>
 // WhatsApp / Mark reminded, and (for admins) assign + reschedule in place.
 export default function NextServicePage() {
   const { user } = useAuthStore();
+  const router = useRouter();
+  const [closing, setClosing] = useState<DueJob | null>(null);
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'STORE_MANAGER';
   const [items, setItems] = useState<DueJob[]>([]);
   const [loading, setLoading] = useState(true);
@@ -89,13 +99,14 @@ export default function NextServicePage() {
 
   const q = query.trim().toLowerCase();
   const matching = useMemo(() => items.filter((j) =>
-    (techFilter === 'ALL' || (techFilter === 'NONE' ? !j.assignedTo : j.assignedTo?.id === techFilter)) && (
+    (techFilter === 'ALL' || (techFilter === 'NONE' ? !j.assignedTo && !j.assignedToName : j.assignedTo?.id === techFilter)) && (
     !q ||
     j.warranty.customer.name.toLowerCase().includes(q) ||
     j.warranty.customer.phone.includes(q) ||
+    (j.warranty.customer.altPhones ?? []).some((p) => p.phone.includes(q)) ||
     (j.warranty.customer.cardNo || '').toLowerCase() === q ||
     j.warranty.product.name.toLowerCase().includes(q))), [items, q, techFilter]);
-  const unassigned = items.filter((j) => !j.assignedTo).length;
+  const unassigned = items.filter((j) => !j.assignedTo && !j.assignedToName).length;
   const counts = useMemo(() => {
     const c: Record<Bucket, number> = { OVERDUE: 0, TODAY: 0, WEEK: 0, LATER: 0 };
     for (const j of matching) c[bucketOf(j)]++;
@@ -214,7 +225,8 @@ export default function NextServicePage() {
               isAdmin={isAdmin}
               staff={staff}
               onReminded={(reminded) => act(() => api.patch(`/warranty/service-jobs/${j.id}/reminded`, { reminded }))}
-              onAssign={(assignedToId) => act(() => api.patch(`/warranty/service-jobs/${j.id}/assign`, { assignedToId }))}
+              onAssign={(to) => act(() => api.patch(`/warranty/service-jobs/${j.id}/assign`, to))}
+              onClose={() => setClosing(j)}
               onReschedule={(dueDate) => act(async () => {
                 const res = await api.patch(`/warranty/service-jobs/${j.id}/reschedule`, { dueDate });
                 return res;
@@ -223,19 +235,30 @@ export default function NextServicePage() {
           ))
         )}
       </div>
+      {closing && (
+        <CloseVisitModal
+          visit={closing} staff={staff} title={`${closing.warranty.product.name} — ${closing.warranty.customer.name}`}
+          onClose={() => setClosing(null)}
+          onSaved={() => { setItems((list) => list.filter((j) => j.id !== closing.id)); setClosing(null); }}
+          onBill={(jobId) => router.push(`/billing/service-bill?jobId=${jobId}`)}
+        />
+      )}
     </div>
   );
 }
 
-function DueCard({ job, isAdmin, staff, onReminded, onAssign, onReschedule }: {
+function DueCard({ job, isAdmin, staff, onReminded, onAssign, onReschedule, onClose }: {
   job: DueJob;
   isAdmin: boolean;
   staff: { id: string; name: string }[];
   onReminded: (reminded: boolean) => void;
-  onAssign: (id: string) => void;
+  onAssign: (to: { assignedToId: string } | { assignedToName: string }) => void;
   onReschedule: (date: string) => void;
+  onClose: () => void;
 }) {
   const c = job.warranty.customer;
+  const [typing, setTyping] = useState(false);
+  const [typedName, setTypedName] = useState('');
   const overdue = daysFromToday(job.dueDate) < 0;
   const dueText = new Date(job.dueDate).toLocaleDateString('en-IN', { dateStyle: 'medium' });
   const message =
@@ -268,7 +291,7 @@ function DueCard({ job, isAdmin, staff, onReminded, onAssign, onReschedule }: {
       </div>
 
       <p className="mt-2 text-xs text-gray-500">
-        {job.assignedTo ? `Technician: ${job.assignedTo.name}` : 'No technician assigned'}
+        {techLabel(job.assignedTo, job.assignedToName) ? `Technician: ${techLabel(job.assignedTo, job.assignedToName)}` : 'No technician assigned'}
         {job.remindedAt && (
           <span className="ml-2 text-green-700">
             · Reminded {new Date(job.remindedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
@@ -281,6 +304,11 @@ function DueCard({ job, isAdmin, staff, onReminded, onAssign, onReschedule }: {
         <a href={`tel:${c.phone}`} className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50">
           <Phone className="h-4 w-4" /> Call
         </a>
+        {(c.altPhones ?? []).map((p) => (
+          <a key={p.phone} href={`tel:${p.phone}`} className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm text-blue-700 hover:bg-blue-50" title={p.phone}>
+            <Phone className="h-4 w-4" /> {p.label || p.phone}
+          </a>
+        ))}
         <a
           href={waHref(c.phone, message)} target="_blank" rel="noopener noreferrer"
           className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium text-green-700 hover:bg-green-50"
@@ -301,14 +329,29 @@ function DueCard({ job, isAdmin, staff, onReminded, onAssign, onReschedule }: {
             <label className="flex items-center gap-1.5 rounded-lg border px-2 py-1 text-sm text-gray-700">
               <UserCog className="h-4 w-4 text-gray-400" />
               <select
-                value={job.assignedTo?.id || ''}
-                onChange={(e) => e.target.value && onAssign(e.target.value)}
+                value={typing || (!job.assignedTo && job.assignedToName) ? '__other__' : job.assignedTo?.id || ''}
+                onChange={(e) => {
+                  if (e.target.value === '__other__') { setTyping(true); setTypedName(job.assignedToName ?? ''); return; }
+                  setTyping(false);
+                  if (e.target.value) onAssign({ assignedToId: e.target.value });
+                }}
                 className="bg-transparent py-1 text-sm focus:outline-none"
               >
                 <option value="">Assign…</option>
                 {staff.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                <option value="__other__">{job.assignedToName && !job.assignedTo ? `${job.assignedToName} (temp)` : 'Other — type a name…'}</option>
               </select>
             </label>
+            {typing && (
+              <form
+                onSubmit={(e) => { e.preventDefault(); if (typedName.trim()) { onAssign({ assignedToName: typedName.trim() }); setTyping(false); } }}
+                className="flex items-center gap-1"
+              >
+                <input autoFocus value={typedName} onChange={(e) => setTypedName(e.target.value)} placeholder="Technician's name" maxLength={80} className="w-40 rounded-lg border px-2 py-1.5 text-sm" aria-label="Technician name" />
+                <button type="submit" className="rounded-lg bg-red-700 px-2.5 py-1.5 text-sm font-medium text-white">Assign</button>
+              </form>
+            )}
+            <button onClick={onClose} className="rounded-lg border border-green-600 px-3 py-2 text-sm font-medium text-green-700 hover:bg-green-50">Close visit</button>
             <label className="flex items-center gap-1.5 rounded-lg border px-2 py-1 text-sm text-gray-700">
               <CalendarClock className="h-4 w-4 text-gray-400" />
               <input

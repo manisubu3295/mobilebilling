@@ -53,6 +53,7 @@ export default function CheckoutPage() {
         skuId: item.skuId,
         quantity: item.quantity,
         serialIds: item.serialIds.length > 0 ? item.serialIds : undefined,
+        note: item.note,
       })),
       payments: store.payments,
       discountType: store.discountType || undefined,
@@ -164,6 +165,17 @@ export default function CheckoutPage() {
           <div className="p-3 space-y-3 lg:flex-1 lg:overflow-auto">
             <InvoiceSummary />
             <PaymentPanel />
+            <label className="block rounded-lg border bg-white px-3 py-2">
+              <span className="text-sm font-medium text-gray-700">Notes</span>
+              <span className="ml-2 text-xs text-gray-400">printed on the bill</span>
+              <textarea
+                rows={2}
+                value={store.notes}
+                onChange={(e) => store.setNotes(e.target.value)}
+                placeholder="e.g. Installation on 5 Oct, old unit taken back"
+                className="mt-1 w-full rounded-lg border px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+              />
+            </label>
             <BillTermsField value={terms.value} onChange={terms.onChange} loaded={terms.loaded} />
           </div>
 
