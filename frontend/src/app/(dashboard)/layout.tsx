@@ -7,7 +7,7 @@ import {
   ShoppingCart, Package, Users, FileText,
   BarChart2, Settings, LogOut, Store, Menu, X, UserCircle, Landmark, BookOpen, Smartphone, ArrowLeft, Home,
   ClipboardList, Wrench, Bell, AlertTriangle, TrendingUp, ClipboardCheck, LayoutDashboard, KeyRound, CalendarClock,
-  Globe, UserPlus, ReceiptText,
+  Globe, UserPlus, ReceiptText, Wallet,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/auth.store';
 import { useBillingStore } from '@/store/billing.store';
@@ -43,6 +43,7 @@ const NAV_SECTIONS: { label: string | null; items: NavItem[] }[] = [
       { href: '/accounts', label: 'Accounts', icon: Landmark, roles: ['SUPER_ADMIN', 'STORE_MANAGER'] },
       { href: '/customers', label: 'Customers', icon: UserCircle, roles: ['SUPER_ADMIN', 'STORE_MANAGER', 'BILLING_CLERK'] },
       { href: '/inventory', label: 'Inventory', icon: Package, roles: ['SUPER_ADMIN', 'STORE_MANAGER', 'INVENTORY_MANAGER'] },
+      { href: '/staff/me', label: 'My Attendance & Pay', icon: Wallet, roles: ['BILLING_CLERK', 'INVENTORY_MANAGER', 'SERVICE_STAFF'] },
     ],
   },
   {
@@ -64,6 +65,7 @@ const NAV_SECTIONS: { label: string | null; items: NavItem[] }[] = [
   {
     label: 'Admin',
     items: [
+      { href: '/staff', label: 'Staff & Pay', icon: Wallet, roles: ['SUPER_ADMIN', 'STORE_MANAGER'] },
       { href: '/users', label: 'Users', icon: Users, roles: ['SUPER_ADMIN', 'STORE_MANAGER'] },
       { href: '/audit', label: 'Audit Logs', icon: BarChart2, roles: ['SUPER_ADMIN', 'STORE_MANAGER'] },
       { href: '/settings', label: 'Settings', icon: Settings, roles: ['SUPER_ADMIN'] },

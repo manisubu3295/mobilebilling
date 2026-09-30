@@ -21,6 +21,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { WebsiteModule } from './website/website.module';
 import { ServiceTypesModule } from './service-types/service-types.module';
 import { DeletionModule } from './deletion/deletion.module';
+import { StaffModule } from './staff/staff.module';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { DeletionModule } from './deletion/deletion.module';
     WebsiteModule,
     ServiceTypesModule,
     DeletionModule,
+    StaffModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

@@ -110,6 +110,26 @@ enum StockMovementType {
   BILL_DELETE       // a bill deleted permanently — its items back in stock
 }
 
+enum AttendanceStatus {
+  PRESENT
+  HALF_DAY
+  ABSENT
+  LEAVE // paid leave: no salary cut, no daily allowance
+}
+
+enum StaffExpenseStatus {
+  PENDING  // claimed by the staff member, waiting for an admin
+  APPROVED
+  REJECTED
+}
+
+enum StaffPaymentKind {
+  ADVANCE
+  SALARY
+  SETTLEMENT
+  OTHER
+}
+
 enum StockStatus {
   IN_STOCK
   SOLD
@@ -210,6 +230,9 @@ model Store {
   leads                Lead[]
   customerProducts     CustomerProduct[]
   serviceTypes         ServiceType[]
+  attendance           Attendance[]
+  staffExpenses        StaffExpense[]
+  staffPayments        StaffPayment[]
 
   @@map("stores")
 }
@@ -232,6 +255,10 @@ model User {
   technicianInvoices Invoice[] @relation("InvoiceTechnician")
   auditLogs     AuditLog[]
   stockMovements StockMovement[]
+  payProfile      StaffPayProfile?
+  attendance      Attendance[]       @relation("AttendanceOf")
+  staffExpenses   StaffExpense[]     @relation("ExpenseOf")
+  staffPayments   StaffPayment[]     @relation("PaymentTo")
   approvedWarranties  Warranty[]
   assignedServiceJobs ServiceJob[] @relation("ServiceJobAssignee")
   remindedServiceJobs ServiceJob[] @relation("ServiceJobReminder")
@@ -978,4 +1005,80 @@ model DocSequence {
 
   @@id([storeId, key, fy])
   @@map("doc_sequences")
+}
+
+// ─── Staff attendance, pay, expenses ─────────────────────────────────────────
+
+// How a staff member is paid: a monthly salary (cut for absent days), a daily
+// allowance (per day present), or both. Pay is worked out from startDate on.
+model StaffPayProfile {
+  id             String   @id @default(cuid())
+  userId         String   @unique @map("user_id")
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  monthlySalary  Decimal? @map("monthly_salary") @db.Decimal(10, 2)
+  dailyAllowance Decimal? @map("daily_allowance") @db.Decimal(10, 2)
+  // Salary for one day = monthly salary ÷ working days.
+  workingDays    Int      @default(26) @map("working_days")
+  startDate      DateTime @map("start_date") @db.Date
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@map("staff_pay_profiles")
+}
+
+model Attendance {
+  id          String           @id @default(cuid())
+  storeId     String           @map("store_id")
+  store       Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  userId      String           @map("user_id")
+  user        User             @relation("AttendanceOf", fields: [userId], references: [id], onDelete: Cascade)
+  date        DateTime         @db.Date
+  status      AttendanceStatus
+  note        String?
+  // false = marked by the staff member themselves, waiting for an admin.
+  confirmed   Boolean          @default(true)
+  markedById  String?          @map("marked_by_id")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  @@unique([userId, date])
+  @@index([storeId, date])
+  @@map("attendance")
+}
+
+model StaffExpense {
+  id          String             @id @default(cuid())
+  storeId     String             @map("store_id")
+  store       Store              @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  userId      String             @map("user_id")
+  user        User               @relation("ExpenseOf", fields: [userId], references: [id], onDelete: Cascade)
+  date        DateTime           @db.Date
+  amount      Decimal            @db.Decimal(10, 2)
+  category    String             // PETROL, TRAVEL, FOOD, SPARES, OTHER
+  note        String?
+  status      StaffExpenseStatus @default(APPROVED)
+  createdById String?            @map("created_by_id")
+  createdAt   DateTime           @default(now()) @map("created_at")
+
+  @@index([userId, date])
+  @@index([storeId, status])
+  @@map("staff_expenses")
+}
+
+// Money given to a staff member (advance, salary, settlement).
+model StaffPayment {
+  id          String           @id @default(cuid())
+  storeId     String           @map("store_id")
+  store       Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  userId      String           @map("user_id")
+  user        User             @relation("PaymentTo", fields: [userId], references: [id], onDelete: Cascade)
+  date        DateTime         @db.Date
+  amount      Decimal          @db.Decimal(10, 2)
+  kind        StaffPaymentKind
+  mode        String?          // CASH, UPI, BANK_TRANSFER
+  note        String?
+  createdById String?          @map("created_by_id")
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  @@index([userId, date])
+  @@map("staff_payments")
 }
