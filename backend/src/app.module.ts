@@ -64,6 +64,7 @@ export class AppModule implements NestModule {
         { path: 'auth/forgot-password', method: RequestMethod.POST },
         { path: 'platform-admin/(.*)', method: RequestMethod.ALL },
         { path: 'public/site/(.*)', method: RequestMethod.ALL },
+        { path: 'public/bill/(.*)', method: RequestMethod.ALL },
       )
       .forRoutes('*');
   }

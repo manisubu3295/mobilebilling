@@ -22,6 +22,10 @@ class UpdateStoreDto {
   @IsOptional() @IsString() @MaxLength(5000) termsSales?: string;
   @IsOptional() @IsString() @MaxLength(5000) termsService?: string;
   @IsOptional() @IsString() @MaxLength(5000) termsQuotation?: string;
+  // WhatsApp: Google review link and message wording (placeholders filled in when sent).
+  @IsOptional() @IsString() @MaxLength(500) reviewLink?: string;
+  @IsOptional() @IsString() @MaxLength(1000) waBillMessage?: string;
+  @IsOptional() @IsString() @MaxLength(1000) waReminderMessage?: string;
 }
 
 class UpdateSequencesDto {
@@ -54,6 +58,13 @@ export class SettingsController {
   @Roles(Role.SUPER_ADMIN)
   updateStore(@CurrentUser('storeId') storeId: string, @Body() dto: UpdateStoreDto) {
     return this.settingsService.updateStore(storeId, dto);
+  }
+
+  // Review link + WhatsApp wording, for everyone who sends bills / reminders.
+  @Get('messaging')
+  @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER, Role.BILLING_CLERK, Role.SERVICE_STAFF)
+  messaging(@CurrentUser('storeId') storeId: string) {
+    return this.settingsService.getMessaging(storeId);
   }
 
   // The default terms each bill screen pre-fills — needed by everyone who

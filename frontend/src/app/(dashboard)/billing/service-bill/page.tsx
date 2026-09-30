@@ -8,6 +8,7 @@ import { CustomerSearch } from '@/components/billing/CustomerSearch';
 import { RecentBills } from '@/components/billing/RecentBills';
 import { BillTermsField, useBillTerms } from '@/components/billing/BillTerms';
 import { TechChoice, TechnicianPicker, techLabel } from '@/components/service/TechnicianPicker';
+import { WhatsAppBillModal } from '@/components/billing/WhatsAppBillModal';
 import { useServiceTypes } from '@/lib/service-types';
 import { SparePicker } from '@/components/service/SparePicker';
 import { printReceipt } from '@/lib/print-receipt';
@@ -110,6 +111,7 @@ function ServiceBillInner() {
   const [staff, setStaff] = useState<Staff[]>([]);
   const [category, setCategory] = useState('OUT_OF_WARRANTY');
   const [noCheck, setNoCheck] = useState<BillNoCheck | null>(null);
+  const [sharing, setSharing] = useState(false);
   // "New service bill" from a customer's page arrives with ?customerId=…
   const [customerId, setCustomerId] = useState<string | null>(params.get('customerId'));
   const [tdsRaw, setTdsRaw] = useState('');
@@ -360,6 +362,12 @@ function ServiceBillInner() {
             >
               <Printer className="h-4 w-4" /> Print
             </button>
+            <button
+              onClick={() => setSharing(true)}
+              className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-green-600 py-2.5 text-sm font-semibold text-white hover:bg-green-700"
+            >
+              WhatsApp
+            </button>
             {job ? (
               <button
                 onClick={() => router.push(isStaff ? '/service/my-jobs' : '/service')}
@@ -388,6 +396,7 @@ function ServiceBillInner() {
           )}
           {error && <p className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p>}
         </div>
+        {sharing && <WhatsAppBillModal bill={created} onClose={() => setSharing(false)} />}
       </div>
     );
   }

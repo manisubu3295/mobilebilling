@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { DeleteConfirmModal } from '@/components/common/DeleteConfirmModal';
 import { EditInvoiceModal } from '@/components/billing/EditInvoiceModal';
+import { WhatsAppBillModal } from '@/components/billing/WhatsAppBillModal';
 import api from '@/lib/api';
 import { phonesText } from '@/lib/print-a4';
 import { printReceipt } from '@/lib/print-receipt';
@@ -128,6 +129,7 @@ export default function InvoicesPage() {
   const [paying, setPaying]             = useState(false);
   const [editingBill, setEditingBill]   = useState(false);
   const [deletingBill, setDeletingBill] = useState(false);
+  const [sharingBill, setSharingBill] = useState(false);
 
   const [listError, setListError] = useState('');
 
@@ -797,6 +799,12 @@ export default function InvoicesPage() {
                   >
                     <Printer className="h-4 w-4" /> Print Receipt
                   </button>
+                  <button
+                    onClick={() => setSharingBill(true)}
+                    className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700"
+                  >
+                    WhatsApp
+                  </button>
                   {isManager && !payModal && !returnModal && !confirmCancel && (
                     <>
                       <button
@@ -876,6 +884,7 @@ export default function InvoicesPage() {
           onSaved={(updated) => { setEditingBill(false); setSelected(updated); load(page); }}
         />
       )}
+      {selected && sharingBill && <WhatsAppBillModal bill={selected as any} onClose={() => setSharingBill(false)} />}
       {selected && deletingBill && (
         <DeleteConfirmModal
           previewUrl={`/billing/invoices/${selected.id}/delete-preview`}

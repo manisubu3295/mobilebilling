@@ -9,6 +9,7 @@ import { localDateString } from '@/lib/local-date';
 import { techLabel } from '@/components/service/TechnicianPicker';
 import { CloseVisitModal } from '@/components/service/ServiceAdminModals';
 import { useRouter } from 'next/navigation';
+import { DEFAULT_REMINDER_MESSAGE, Messaging, dateText, fillTemplate, loadMessaging, openWhatsApp } from '@/lib/whatsapp';
 
 interface DueJob {
   id: string;
@@ -52,8 +53,15 @@ function dueInWords(iso: string) {
   return `Due in ${d} days`;
 }
 
-const waHref = (phone: string, text: string) =>
-  `https://wa.me/91${phone.replace(/\D/g, '').replace(/^91/, '')}?text=${encodeURIComponent(text)}`;
+// The service reminder, worded from Settings → WhatsApp messages.
+function reminderText(job: DueJob, m: Messaging | null): string {
+  return fillTemplate(m?.waReminderMessage || DEFAULT_REMINDER_MESSAGE, {
+    name: job.warranty.customer.name,
+    product: job.warranty.product.name,
+    due: dateText(job.dueDate),
+    shop: m?.name ?? '',
+  });
+}
 
 // Who to call about an upcoming/overdue service visit, with one-tap Call /
 // WhatsApp / Mark reminded, and (for admins) assign + reschedule in place.
@@ -61,6 +69,9 @@ export default function NextServicePage() {
   const { user } = useAuthStore();
   const router = useRouter();
   const [closing, setClosing] = useState<DueJob | null>(null);
+  const [messaging, setMessaging] = useState<Messaging | null>(null);
+  const [queue, setQueue] = useState<DueJob[] | null>(null);
+  useEffect(() => { loadMessaging().then(setMessaging); }, []);
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'STORE_MANAGER';
   const [items, setItems] = useState<DueJob[]>([]);
   const [loading, setLoading] = useState(true);
@@ -191,6 +202,14 @@ export default function NextServicePage() {
             className="w-full border rounded-lg pl-8 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
           />
         </div>
+        {shown.some((j) => !j.remindedAt) && (
+          <button
+            onClick={() => setQueue(shown.filter((j) => !j.remindedAt))}
+            className="flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-sm font-semibold text-white hover:bg-green-700"
+          >
+            <MessageCircle className="h-4 w-4" /> Send reminders ({shown.filter((j) => !j.remindedAt).length})
+          </button>
+        )}
         <div className="flex gap-1.5 overflow-x-auto">
           {BUCKETS.map(([b, label]) => (
             <button
@@ -225,6 +244,7 @@ export default function NextServicePage() {
               isAdmin={isAdmin}
               staff={staff}
               onReminded={(reminded) => act(() => api.patch(`/warranty/service-jobs/${j.id}/reminded`, { reminded }))}
+              reminder={reminderText(j, messaging)}
               onAssign={(to) => act(() => api.patch(`/warranty/service-jobs/${j.id}/assign`, to))}
               onClose={() => setClosing(j)}
               onReschedule={(dueDate) => act(async () => {
@@ -235,6 +255,14 @@ export default function NextServicePage() {
           ))
         )}
       </div>
+      {queue && (
+        <ReminderQueue
+          jobs={queue}
+          text={(j) => reminderText(j, messaging)}
+          onSent={(j) => act(() => api.patch(`/warranty/service-jobs/${j.id}/reminded`, { reminded: true }))}
+          onClose={() => setQueue(null)}
+        />
+      )}
       {closing && (
         <CloseVisitModal
           visit={closing} staff={staff} title={`${closing.warranty.product.name} — ${closing.warranty.customer.name}`}
@@ -247,8 +275,9 @@ export default function NextServicePage() {
   );
 }
 
-function DueCard({ job, isAdmin, staff, onReminded, onAssign, onReschedule, onClose }: {
+function DueCard({ job, isAdmin, staff, onReminded, onAssign, onReschedule, onClose, reminder }: {
   job: DueJob;
+  reminder: string;
   isAdmin: boolean;
   staff: { id: string; name: string }[];
   onReminded: (reminded: boolean) => void;
@@ -261,9 +290,11 @@ function DueCard({ job, isAdmin, staff, onReminded, onAssign, onReschedule, onCl
   const [typedName, setTypedName] = useState('');
   const overdue = daysFromToday(job.dueDate) < 0;
   const dueText = new Date(job.dueDate).toLocaleDateString('en-IN', { dateStyle: 'medium' });
-  const message =
-    `Hello ${c.name}, this is a reminder from our water purifier service team: your ${job.warranty.product.name} ` +
-    `service is ${overdue ? 'overdue (was due' : 'due on'} ${dueText}${overdue ? ')' : ''}. Please reply with a convenient time for the visit. Thank you.`;
+  // Sending the reminder marks the visit as reminded.
+  const sendReminder = () => {
+    openWhatsApp(c.phone, reminder);
+    if (!job.remindedAt) onReminded(true);
+  };
 
   return (
     <div className={`bg-white rounded-xl border p-4 ${overdue ? 'border-red-200' : ''}`}>
@@ -309,12 +340,12 @@ function DueCard({ job, isAdmin, staff, onReminded, onAssign, onReschedule, onCl
             <Phone className="h-4 w-4" /> {p.label || p.phone}
           </a>
         ))}
-        <a
-          href={waHref(c.phone, message)} target="_blank" rel="noopener noreferrer"
+        <button
+          onClick={sendReminder}
           className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium text-green-700 hover:bg-green-50"
         >
-          <MessageCircle className="h-4 w-4" /> WhatsApp
-        </a>
+          <MessageCircle className="h-4 w-4" /> WhatsApp reminder
+        </button>
         <button
           onClick={() => onReminded(!job.remindedAt)}
           className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium ${
@@ -364,6 +395,62 @@ function DueCard({ job, isAdmin, staff, onReminded, onAssign, onReschedule, onCl
             </label>
           </>
         )}
+      </div>
+    </div>
+  );
+}
+
+// "Send reminders": one customer at a time — WhatsApp opens with their
+// reminder, staff send it and come back for the next (each is marked reminded).
+function ReminderQueue({ jobs, text, onSent, onClose }: {
+  jobs: DueJob[];
+  text: (j: DueJob) => string;
+  onSent: (j: DueJob) => void;
+  onClose: () => void;
+}) {
+  const [i, setI] = useState(0);
+  const job = jobs[i];
+  const [phone, setPhone] = useState(job?.warranty.customer.phone ?? '');
+  useEffect(() => { setPhone(jobs[i]?.warranty.customer.phone ?? ''); }, [i, jobs]);
+  if (!job) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-label="Reminders sent">
+        <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl">
+          <Check className="mx-auto h-10 w-10 text-green-600" />
+          <p className="mt-2 font-semibold">All {jobs.length} reminders done</p>
+          <button onClick={onClose} className="mt-4 w-full rounded-lg bg-red-700 py-2 text-sm font-semibold text-white">Close</button>
+        </div>
+      </div>
+    );
+  }
+  const c = job.warranty.customer;
+  const numbers = [c.phone, ...(c.altPhones ?? []).map((p) => p.phone)];
+  const next = () => setI((n) => n + 1);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4" role="dialog" aria-label="Send reminders">
+      <div className="w-full max-w-md rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl">
+        <div className="flex items-center justify-between">
+          <p className="text-sm text-gray-500">Reminder {i + 1} of {jobs.length}</p>
+          <button onClick={onClose} className="text-sm text-gray-500 underline">Stop</button>
+        </div>
+        <p className="mt-1 font-semibold">{c.name} <span className="font-normal text-gray-500">· {job.warranty.product.name}</span></p>
+        {numbers.length > 1 && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {numbers.map((n) => (
+              <button key={n} onClick={() => setPhone(n)} className={`rounded-full border px-2.5 py-1 text-xs ${phone === n ? 'border-green-600 bg-green-50 text-green-800' : 'text-gray-600'}`}>{n}</button>
+            ))}
+          </div>
+        )}
+        <p className="mt-3 whitespace-pre-wrap rounded-lg bg-green-50 p-3 text-sm text-gray-800">{text(job)}</p>
+        <div className="mt-4 flex gap-3">
+          <button onClick={next} className="flex-1 rounded-lg border py-2 text-sm text-gray-600 hover:bg-gray-50">Skip</button>
+          <button
+            onClick={() => { openWhatsApp(phone, text(job)); onSent(job); next(); }}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-green-600 py-2 text-sm font-semibold text-white hover:bg-green-700"
+          >
+            <MessageCircle className="h-4 w-4" /> Send &amp; next
+          </button>
+        </div>
       </div>
     </div>
   );

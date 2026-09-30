@@ -33,8 +33,24 @@ export class SettingsService {
     termsSales?: string;
     termsService?: string;
     termsQuotation?: string;
+    reviewLink?: string;
+    waBillMessage?: string;
+    waReminderMessage?: string;
   }) {
-    return this.prisma.store.update({ where: { id: storeId }, data });
+    const clean = { ...data };
+    for (const k of ['reviewLink', 'waBillMessage', 'waReminderMessage'] as const) {
+      if (clean[k] !== undefined) (clean as any)[k] = clean[k]!.trim() || null;
+    }
+    return this.prisma.store.update({ where: { id: storeId }, data: clean });
+  }
+
+  async getMessaging(storeId: string) {
+    const s = await this.prisma.store.findUnique({
+      where: { id: storeId },
+      select: { name: true, phone: true, reviewLink: true, waBillMessage: true, waReminderMessage: true },
+    });
+    if (!s) throw new NotFoundException('Store not found');
+    return s;
   }
 
   getBillTerms(storeId: string) {

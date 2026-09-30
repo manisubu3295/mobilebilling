@@ -53,3 +53,8 @@ export function useServiceTypes(keep?: string | null) {
   }, []);
   return list.filter((t) => t.isActive || t.key === keep);
 }
+
+// Pages without a login (the public bill) pass the shop's types in directly.
+export function primeServiceTypes(list: Array<{ key: string; name: string; sortOrder: number; isActive: boolean }>) {
+  if (list.length) known = list.map((t) => ({ id: t.key, ...t }));
+}

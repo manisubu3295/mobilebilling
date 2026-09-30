@@ -13,6 +13,7 @@ import { useBillingStore } from '@/store/billing.store';
 import { WarrantyCardModal } from '@/components/service/WarrantyCardModal';
 import { AmcEditModal, AmcForEdit, VisitEditModal, VisitForEdit, frequencyLabel } from '@/components/service/ServiceAdminModals';
 import { DeleteConfirmModal } from '@/components/common/DeleteConfirmModal';
+import { ShareableBill, WhatsAppBillModal } from '@/components/billing/WhatsAppBillModal';
 import { ProductTag, ProductTagRows, newProductTag, saveProductTags, useCanTagProducts } from '@/components/customers/ProductTagger';
 import { EditOwnedProductModal, OwnedProduct, ScheduleServiceModal } from '@/components/customers/OwnedProductModals';
 import { useAuthStore } from '@/store/auth.store';
@@ -79,6 +80,7 @@ export default function CustomerHistoryPage() {
   const [editingAmc, setEditingAmc] = useState<AmcForEdit | null>(null);
   const [editingVisit, setEditingVisit] = useState<{ visit: VisitForEdit; title: string } | null>(null);
   const [openAmc, setOpenAmc] = useState<string | null>(null);
+  const [sharingBill, setSharingBill] = useState<ShareableBill | null>(null);
   const [staff, setStaff] = useState<Array<{ id: string; name: string }>>([]);
   useEffect(() => {
     if (canTag && serviceOn) api.get('/users/technicians').then(({ data }) => setStaff(data)).catch(() => setStaff([]));
@@ -447,6 +449,16 @@ export default function CustomerHistoryPage() {
                         <Printer className="h-4 w-4" />
                       </button>
                     )}
+                    {isBill && (
+                      <button
+                        onClick={() => setSharingBill({ id: e.id, billNo: e.billNo, invoiceNumber: e.billNo ?? '', totalAmount: e.amount ?? 0, createdAt: e.date, customer: c })}
+                        className="self-center rounded-lg border p-1.5 text-green-600 hover:bg-green-50"
+                        title="Send on WhatsApp"
+                        aria-label={`Send bill ${e.billNo ?? ''} on WhatsApp`}
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                      </button>
+                    )}
                     {isBill && canTag && (
                       <button
                         onClick={() => setDeleting({ previewUrl: `/billing/invoices/${e.id}/delete-preview`, deleteUrl: `/billing/invoices/${e.id}`, after: 'reload' })}
@@ -465,6 +477,7 @@ export default function CustomerHistoryPage() {
         </section>
       </div>
 
+      {sharingBill && <WhatsAppBillModal bill={sharingBill} onClose={() => setSharingBill(null)} />}
       {deleting && (
         <DeleteConfirmModal
           previewUrl={deleting.previewUrl}

@@ -208,6 +208,11 @@ model Store {
   termsSales     String? @map("terms_sales")
   termsService   String? @map("terms_service")
   termsQuotation String? @map("terms_quotation")
+  // One-tap WhatsApp: Google review link and the message wording for bills
+  // and service reminders ({name}, {billNo}, {link}… filled in when sent).
+  reviewLink        String? @map("review_link")
+  waBillMessage     String? @map("wa_bill_message")
+  waReminderMessage String? @map("wa_reminder_message")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 

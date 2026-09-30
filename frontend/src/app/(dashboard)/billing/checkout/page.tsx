@@ -12,6 +12,7 @@ import { ThermalReceipt } from '@/components/billing/ThermalReceipt';
 import { CustomerSearch } from '@/components/billing/CustomerSearch';
 import { RecentBills } from '@/components/billing/RecentBills';
 import { BillTermsField, useBillTerms } from '@/components/billing/BillTerms';
+import { WhatsAppBillModal } from '@/components/billing/WhatsAppBillModal';
 import { saveDraftInvoice } from '@/lib/offline-db';
 import { printReceipt } from '@/lib/print-receipt';
 import api from '@/lib/api';
@@ -22,6 +23,7 @@ export default function CheckoutPage() {
   const { user } = useAuthStore();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdInvoice, setCreatedInvoice] = useState<any>(null);
+  const [sharing, setSharing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(true);
   const printRef = useRef<HTMLDivElement>(null);
@@ -100,6 +102,12 @@ export default function CheckoutPage() {
               Print Receipt
             </button>
             <button
+              onClick={() => setSharing(true)}
+              className="flex-1 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 font-medium text-sm"
+            >
+              Send on WhatsApp
+            </button>
+            <button
               onClick={() => setCreatedInvoice(null)}
               className="flex-1 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 font-medium text-sm"
             >
@@ -112,6 +120,7 @@ export default function CheckoutPage() {
           <div className="no-print mt-6">
             <PaymentQr invoiceId={createdInvoice.id} totalAmount={createdInvoice.totalAmount} />
           </div>
+          {sharing && <WhatsAppBillModal bill={createdInvoice} onClose={() => setSharing(false)} />}
         </div>
       </div>
     );

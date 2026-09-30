@@ -18,6 +18,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Role } from '@prisma/client';
+import { billToken } from './bill-link';
 
 @Controller('billing')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -59,6 +60,14 @@ export class BillingController {
     @Query('type') type?: string,
   ) {
     return this.billingService.listInvoicesForExport(storeId, from, to, type);
+  }
+
+  // Token for the public bill link sent on WhatsApp (/b/<token>).
+  @Get('invoices/:id/share')
+  @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER, Role.BILLING_CLERK, Role.SERVICE_STAFF)
+  async share(@Param('id') id: string, @CurrentUser() user: any) {
+    await this.billingService.getInvoice(id, user.storeId, this._staffScope(user));
+    return { token: billToken(user.accountId, id) };
   }
 
   // Before saving a typed bill number: is it the next one in the series?
