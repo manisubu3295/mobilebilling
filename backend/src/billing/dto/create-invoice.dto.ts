@@ -173,3 +173,45 @@ export class UpdateBillNoDto {
   @MaxLength(30)
   billNo: string;
 }
+
+// Admin correction of a saved bill's details. Items, prices and payments are
+// not edited here (cancel / return / delete for those). null clears a field.
+export class EditInvoiceDto {
+  @ValidateIf((o) => o.customerId !== undefined && o.customerId !== null)
+  @IsString()
+  customerId?: string | null;
+
+  @ValidateIf((o) => o.notes !== undefined && o.notes !== null)
+  @IsString()
+  @MaxLength(2000)
+  notes?: string | null;
+
+  @ValidateIf((o) => o.terms !== undefined && o.terms !== null)
+  @IsString()
+  @MaxLength(5000)
+  terms?: string | null;
+
+  @ValidateIf((o) => o.technicianId !== undefined && o.technicianId !== null)
+  @IsString()
+  technicianId?: string | null;
+
+  @ValidateIf((o) => o.technicianName !== undefined && o.technicianName !== null)
+  @IsString()
+  @MaxLength(80)
+  technicianName?: string | null;
+
+  @ValidateIf((o) => o.serviceCategory !== undefined && o.serviceCategory !== null)
+  @IsString()
+  @MaxLength(40)
+  serviceCategory?: string | null;
+
+  @ValidateIf((o) => o.tdsRaw !== undefined && o.tdsRaw !== null)
+  @IsString()
+  @MaxLength(30)
+  tdsRaw?: string | null;
+
+  @ValidateIf((o) => o.tdsTreated !== undefined && o.tdsTreated !== null)
+  @IsString()
+  @MaxLength(30)
+  tdsTreated?: string | null;
+}

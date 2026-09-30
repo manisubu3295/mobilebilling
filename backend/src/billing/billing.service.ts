@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateInvoiceDto } from './dto/create-invoice.dto';
+import { CreateInvoiceDto, EditInvoiceDto } from './dto/create-invoice.dto';
 import { Role, StockStatus, AuditAction, InvoiceStatus, ProductType, PaymentMode, BillType, BillSeries, StockMovementType } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { unitAllowsDecimal } from '../common/units';
@@ -34,6 +34,54 @@ export class BillingService {
 
   billNoGaps(storeId: string, series: string) {
     return billNoGaps(this.prisma, storeId, this.seriesParam(series));
+  }
+
+  async editInvoice(id: string, storeId: string, userId: string, dto: EditInvoiceDto) {
+    const inv = await this.prisma.invoice.findFirst({
+      where: { id, storeId },
+      include: { items: { select: { warranty: { select: { id: true } } } } },
+    });
+    if (!inv) throw new NotFoundException('Invoice not found');
+    const warrantyIds = inv.items.map((i) => i.warranty?.id).filter(Boolean) as string[];
+    if (dto.customerId !== undefined && dto.customerId !== inv.customerId) {
+      if (dto.customerId) {
+        const c = await this.prisma.customer.findUnique({ where: { id: dto.customerId }, select: { id: true } });
+        if (!c) throw new NotFoundException('Customer not found');
+      } else if (warrantyIds.length) {
+        throw new BadRequestException('This bill has an AMC / warranty — it needs a customer');
+      }
+    }
+    if (dto.technicianId) {
+      const tech = await this.prisma.user.findFirst({ where: { id: dto.technicianId, storeId }, select: { id: true } });
+      if (!tech) throw new BadRequestException('Technician not found');
+    }
+    if (dto.serviceCategory) await assertServiceType(this.prisma, storeId, dto.serviceCategory);
+
+    const t = (v: string | null | undefined) => (v === undefined ? undefined : v?.trim() || null);
+    const data: Record<string, unknown> = {};
+    if (dto.customerId !== undefined) Object.assign(data, { customerId: dto.customerId || null, ...(dto.customerId ? { customerLabel: null } : {}) });
+    if (dto.notes !== undefined) data.notes = t(dto.notes);
+    if (dto.terms !== undefined) data.terms = t(dto.terms);
+    if (dto.technicianId !== undefined || dto.technicianName !== undefined) {
+      data.technicianId = dto.technicianId || null;
+      data.technicianName = dto.technicianId ? null : t(dto.technicianName) ?? null;
+    }
+    if (dto.serviceCategory !== undefined) data.serviceCategory = dto.serviceCategory || null;
+    if (dto.tdsRaw !== undefined) data.tdsRaw = t(dto.tdsRaw);
+    if (dto.tdsTreated !== undefined) data.tdsTreated = t(dto.tdsTreated);
+
+    const old = Object.fromEntries(Object.keys(data).map((k) => [k, (inv as any)[k] ?? null]));
+    await this.prisma.$transaction(async (tx) => {
+      await tx.invoice.update({ where: { id }, data });
+      // An AMC from this sale follows the bill to its new customer.
+      if (dto.customerId && dto.customerId !== inv.customerId && warrantyIds.length) {
+        await tx.warranty.updateMany({ where: { id: { in: warrantyIds } }, data: { customerId: dto.customerId } });
+      }
+      await tx.auditLog.create({
+        data: { storeId, userId, action: AuditAction.RECORD_EDIT, entityType: 'Invoice', entityId: id, oldValues: old as any, newValues: data as any },
+      });
+    });
+    return this.getInvoice(id, storeId);
   }
 
   async technicianNames(storeId: string) {

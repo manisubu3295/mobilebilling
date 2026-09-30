@@ -11,7 +11,8 @@ import api from '@/lib/api';
 import { printReceipt } from '@/lib/print-receipt';
 import { useBillingStore } from '@/store/billing.store';
 import { WarrantyCardModal } from '@/components/service/WarrantyCardModal';
-import { frequencyLabel } from '@/components/service/ServiceAdminModals';
+import { AmcEditModal, AmcForEdit, VisitEditModal, VisitForEdit, frequencyLabel } from '@/components/service/ServiceAdminModals';
+import { DeleteConfirmModal } from '@/components/common/DeleteConfirmModal';
 import { ProductTag, ProductTagRows, newProductTag, saveProductTags, useCanTagProducts } from '@/components/customers/ProductTagger';
 import { EditOwnedProductModal, OwnedProduct, ScheduleServiceModal } from '@/components/customers/OwnedProductModals';
 import { useAuthStore } from '@/store/auth.store';
@@ -30,8 +31,10 @@ interface History {
   nextJob: { id: string; dueDate: string; status: string; product: string; technician: string | null } | null;
   ownedProducts: OwnedProduct[];
   warranties: Array<{
-    id: string; product: string; status: string; startDate: string; warrantyPeriodMonths: number | null; visitOnly?: boolean;
+    id: string; product: string; productId: string; status: string; startDate: string; warrantyPeriodMonths: number | null; visitOnly?: boolean;
     serviceFrequency: string | null; frequencyMonths?: number | null; amcFrom: string | null; amcTo: string | null; nextServiceDueAt: string | null;
+    notes?: string | null;
+    visits: Array<VisitForEdit & { technician: string | null; bill: { id: string; billNo: string | null; total: number } | null }>;
   }>;
   timeline: Array<{
     kind: 'SALES_BILL' | 'SERVICE_BILL' | 'QUOTATION' | 'SERVICE_VISIT' | 'AMC' | 'OWNED_PRODUCT';
@@ -71,6 +74,15 @@ export default function CustomerHistoryPage() {
   const [scheduleFor, setScheduleFor] = useState<OwnedProduct | null>(null);
   const [editFor, setEditFor] = useState<OwnedProduct | null>(null);
   const [printing, setPrinting] = useState<string | null>(null);
+  // Permanent delete pop-up (customer, a bill, a product they have).
+  const [deleting, setDeleting] = useState<{ previewUrl: string; deleteUrl: string; after: 'reload' | 'list' } | null>(null);
+  const [editingAmc, setEditingAmc] = useState<AmcForEdit | null>(null);
+  const [editingVisit, setEditingVisit] = useState<{ visit: VisitForEdit; title: string } | null>(null);
+  const [openAmc, setOpenAmc] = useState<string | null>(null);
+  const [staff, setStaff] = useState<Array<{ id: string; name: string }>>([]);
+  useEffect(() => {
+    if (canTag && serviceOn) api.get('/users/technicians').then(({ data }) => setStaff(data)).catch(() => setStaff([]));
+  }, [canTag, serviceOn]);
 
   const load = useCallback(async () => {
     try {
@@ -101,16 +113,8 @@ export default function CustomerHistoryPage() {
     }
   };
 
-  const removeOwned = async (p: OwnedProduct) => {
-    const note = p.hasService ? ' Its scheduled service stays on the Service screen.' : '';
-    if (!window.confirm(`Remove ${p.product} from this customer's products?${note}`)) return;
-    try {
-      await api.delete(`/customers/${id}/products/${p.id}`);
-      load();
-    } catch (e: any) {
-      setError(e.response?.data?.message || 'Could not remove the product');
-    }
-  };
+  const removeOwned = (p: OwnedProduct) =>
+    setDeleting({ previewUrl: `/customers/${id}/products/${p.id}/delete-preview`, deleteUrl: `/customers/${id}/products/${p.id}`, after: 'reload' });
 
   if (error) return <div className="p-6 text-sm text-red-600">{error}</div>;
   if (!data) return <div className="p-6 text-sm text-gray-400">Loading…</div>;
@@ -183,6 +187,14 @@ export default function CustomerHistoryPage() {
             >
               <Pencil className="h-4 w-4" /> Edit
             </button>
+            {canTag && (
+              <button
+                onClick={() => setDeleting({ previewUrl: `/customers/${c.id}/delete-preview`, deleteUrl: `/customers/${c.id}`, after: 'list' })}
+                className="flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+              >
+                <Trash2 className="h-4 w-4" /> Delete
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -311,21 +323,58 @@ export default function CustomerHistoryPage() {
                   ? new Date(new Date(w.startDate).setMonth(new Date(w.startDate).getMonth() + w.warrantyPeriodMonths))
                   : null;
                 return (
-                  <div key={w.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                    <div>
-                      <p className="font-medium">{w.product} <span className="text-xs text-gray-400">{w.status.replace('_', ' ')}</span></p>
-                      <p className="text-xs text-gray-500">
-                        Warranty {dateOf(w.startDate)}{until ? ` → ${dateOf(until.toISOString())}` : ''}
-                        {w.amcFrom && ` · AMC ${dateOf(w.amcFrom)}${w.amcTo ? ` → ${dateOf(w.amcTo)}` : ''}`}
-                        {w.serviceFrequency && ` · service ${frequencyLabel(w.serviceFrequency, w.frequencyMonths).toLowerCase()}`}
-                      </p>
+                  <div key={w.id} className="py-2 text-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-medium">{w.product} <span className="text-xs text-gray-400">{w.status.replace('_', ' ')}</span></p>
+                        <p className="text-xs text-gray-500">
+                          Warranty {dateOf(w.startDate)}{until ? ` → ${dateOf(until.toISOString())}` : ''}
+                          {w.amcFrom && ` · AMC ${dateOf(w.amcFrom)}${w.amcTo ? ` → ${dateOf(w.amcTo)}` : ''}`}
+                          {w.serviceFrequency && ` · service ${frequencyLabel(w.serviceFrequency, w.frequencyMonths).toLowerCase()}`}
+                        </p>
+                        {w.visits.length > 0 && (
+                          <button onClick={() => setOpenAmc(openAmc === w.id ? null : w.id)} aria-expanded={openAmc === w.id} className="mt-0.5 text-xs font-medium text-red-700">
+                            {openAmc === w.id ? 'Hide' : 'Show'} {w.visits.length} visit{w.visits.length === 1 ? '' : 's'}
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {canTag && serviceOn && (
+                          <button
+                            onClick={() => setEditingAmc({
+                              id: w.id, status: w.status, startDate: w.startDate, warrantyPeriodMonths: w.warrantyPeriodMonths,
+                              serviceFrequency: w.serviceFrequency, frequencyMonths: w.frequencyMonths, amcFrom: w.amcFrom, amcTo: w.amcTo,
+                              notes: w.notes, customer: { name: c.name }, product: { id: w.productId, name: w.product },
+                            })}
+                            className="flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                          >
+                            <Pencil className="h-3.5 w-3.5" /> Edit AMC
+                          </button>
+                        )}
+                        <button
+                          onClick={() => setCardFor(w.id)}
+                          className="flex items-center gap-1 rounded-lg border border-blue-200 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" /> Card
+                        </button>
+                      </div>
                     </div>
-                    <button
-                      onClick={() => setCardFor(w.id)}
-                      className="flex items-center gap-1 rounded-lg border border-blue-200 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50"
-                    >
-                      <ShieldCheck className="h-3.5 w-3.5" /> Card
-                    </button>
+                    {openAmc === w.id && (
+                      <ul className="mt-2 space-y-1 rounded-lg bg-gray-50 p-2">
+                        {w.visits.map((v) => (
+                          <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span>
+                              <b>{dateOf(v.dueDate)}</b> · {v.status.replace('_', ' ').toLowerCase()}
+                              {v.technician && ` · ${v.technician}`}
+                              {v.bill && ` · bill ${v.bill.billNo ?? ''} ${money(v.bill.total)}`}
+                            </span>
+                            {canTag && serviceOn && (
+                              <button onClick={() => setEditingVisit({ visit: v, title: `${w.product} — ${c.name}` })} className="rounded border px-2 py-0.5 text-gray-600 hover:bg-white">Edit</button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 );
               })}
@@ -398,6 +447,16 @@ export default function CustomerHistoryPage() {
                         <Printer className="h-4 w-4" />
                       </button>
                     )}
+                    {isBill && canTag && (
+                      <button
+                        onClick={() => setDeleting({ previewUrl: `/billing/invoices/${e.id}/delete-preview`, deleteUrl: `/billing/invoices/${e.id}`, after: 'reload' })}
+                        className="self-center rounded-lg border p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600"
+                        title="Delete bill"
+                        aria-label={`Delete bill ${e.billNo ?? ''}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </li>
                 );
               })}
@@ -406,6 +465,18 @@ export default function CustomerHistoryPage() {
         </section>
       </div>
 
+      {deleting && (
+        <DeleteConfirmModal
+          previewUrl={deleting.previewUrl}
+          deleteUrl={deleting.deleteUrl}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => { const after = deleting.after; setDeleting(null); if (after === 'list') router.push('/customers'); else load(); }}
+        />
+      )}
+      {editingAmc && <AmcEditModal amc={editingAmc} onClose={() => setEditingAmc(null)} onSaved={() => { setEditingAmc(null); load(); }} />}
+      {editingVisit && (
+        <VisitEditModal visit={editingVisit.visit} staff={staff} title={editingVisit.title} onClose={() => setEditingVisit(null)} onSaved={() => { setEditingVisit(null); load(); }} />
+      )}
       {cardFor && <WarrantyCardModal warrantyId={cardFor} onClose={() => setCardFor(null)} onSaved={load} />}
       {tagging && <AddProductsModal customerId={c.id} customerName={c.name} onClose={() => setTagging(false)} onSaved={() => { setTagging(false); load(); }} />}
       {scheduleFor && (

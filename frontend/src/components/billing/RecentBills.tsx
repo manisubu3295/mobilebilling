@@ -112,7 +112,7 @@ export function RecentBills({ type }: { type: 'SALES' | 'SERVICE' }) {
                         <div className="min-w-0 flex-1">
                           <p className="font-mono text-sm font-semibold text-red-700">{label(r)}</p>
                           <p className="truncate text-sm text-gray-800">
-                            {r.customer?.name || 'Walk-in'}
+                            {r.customer?.name || ((r as any).customerLabel as string | undefined) || 'Walk-in'}
                             {r.customer?.cardNo && <span className="ml-1 font-mono text-xs text-blue-700">#{r.customer.cardNo}</span>}
                           </p>
                           <p className="text-xs text-gray-400">

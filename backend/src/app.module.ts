@@ -20,6 +20,7 @@ import { QuotationsModule } from './quotations/quotations.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { WebsiteModule } from './website/website.module';
 import { ServiceTypesModule } from './service-types/service-types.module';
+import { DeletionModule } from './deletion/deletion.module';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { ServiceTypesModule } from './service-types/service-types.module';
     NotificationsModule,
     WebsiteModule,
     ServiceTypesModule,
+    DeletionModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

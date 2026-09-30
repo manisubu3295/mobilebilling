@@ -107,6 +107,7 @@ enum StockMovementType {
   SERVICE_PART_BACK // spare taken off a visit / visit deleted
   ADJUST_IN         // manual correction up
   ADJUST_OUT        // damaged, lost, expired, count correction
+  BILL_DELETE       // a bill deleted permanently — its items back in stock
 }
 
 enum StockStatus {
@@ -161,6 +162,8 @@ enum AuditAction {
   USER_CREATE
   USER_UPDATE
   DISCOUNT_OVERRIDE
+  RECORD_DELETE // bill / customer / product permanently deleted (oldValues keeps a summary)
+  RECORD_EDIT   // saved bill details changed after billing
 }
 
 // ─── Users & Store ────────────────────────────────────────────────────────────
@@ -556,6 +559,8 @@ model Invoice {
   store          Store         @relation(fields: [storeId], references: [id])
   customerId     String?       @map("customer_id")
   customer       Customer?     @relation(fields: [customerId], references: [id])
+  // "Name · phone" kept when the customer was deleted but their bills kept.
+  customerLabel  String?       @map("customer_label")
   createdById    String        @map("created_by_id")
   createdBy      User          @relation("InvoiceCreatedBy", fields: [createdById], references: [id])
   status         InvoiceStatus @default(DRAFT)

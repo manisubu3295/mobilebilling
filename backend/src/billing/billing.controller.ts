@@ -12,7 +12,7 @@ import {
 import { Request } from 'express';
 import { SkipThrottle } from '@nestjs/throttler';
 import { BillingService } from './billing.service';
-import { CreateInvoiceDto, PaymentDto, UpdateBillNoDto } from './dto/create-invoice.dto';
+import { CreateInvoiceDto, EditInvoiceDto, PaymentDto, UpdateBillNoDto } from './dto/create-invoice.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -79,6 +79,13 @@ export class BillingController {
   @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER, Role.BILLING_CLERK, Role.SERVICE_STAFF)
   technicianNames(@CurrentUser('storeId') storeId: string) {
     return this.billingService.technicianNames(storeId);
+  }
+
+  // Correct a saved bill's details (customer, notes, terms, technician…).
+  @Patch('invoices/:id')
+  @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER)
+  editInvoice(@Param('id') id: string, @Body() dto: EditInvoiceDto, @CurrentUser() user: any) {
+    return this.billingService.editInvoice(id, user.storeId, user.id, dto);
   }
 
   @Patch('invoices/:id/bill-no')

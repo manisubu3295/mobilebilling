@@ -3,8 +3,10 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   Search, Eye, XCircle, RefreshCw, FileText, Printer,
-  RotateCcw, ChevronLeft, ChevronRight, X, CalendarDays, Wallet,
+  RotateCcw, ChevronLeft, ChevronRight, X, CalendarDays, Wallet, Pencil, Trash2,
 } from 'lucide-react';
+import { DeleteConfirmModal } from '@/components/common/DeleteConfirmModal';
+import { EditInvoiceModal } from '@/components/billing/EditInvoiceModal';
 import api from '@/lib/api';
 import { phonesText } from '@/lib/print-a4';
 import { printReceipt } from '@/lib/print-receipt';
@@ -25,6 +27,7 @@ interface InvoiceRow {
   paidAmount: string;
   createdAt: string;
   customer: { id?: string; name: string; phone: string; cardNo?: string | null; altPhones?: Array<{ phone: string; label?: string | null }> } | null;
+  customerLabel?: string | null;
   createdBy: { name: string };
 }
 
@@ -123,6 +126,8 @@ export default function InvoicesPage() {
   const [payAmount, setPayAmount]       = useState('');
   const [payReference, setPayReference] = useState('');
   const [paying, setPaying]             = useState(false);
+  const [editingBill, setEditingBill]   = useState(false);
+  const [deletingBill, setDeletingBill] = useState(false);
 
   const [listError, setListError] = useState('');
 
@@ -403,7 +408,7 @@ export default function InvoicesPage() {
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-sm">
-                    <span className="text-gray-700 font-medium">{inv.customer?.cardNo && <span className="mr-1 font-mono text-xs text-blue-700">#{inv.customer.cardNo}</span>}{inv.customer?.name || <span className="italic text-gray-400">Walk-in</span>}</span>
+                    <span className="text-gray-700 font-medium">{inv.customer?.cardNo && <span className="mr-1 font-mono text-xs text-blue-700">#{inv.customer.cardNo}</span>}{inv.customer?.name || <span className="italic text-gray-400">{inv.customerLabel || 'Walk-in'}</span>}</span>
                     <span className="font-bold text-gray-900">{fmt(inv.totalAmount)}</span>
                   </div>
                   {inv.customer?.phone && <p className="text-xs text-gray-400">{phonesText(inv.customer)}</p>}
@@ -451,7 +456,7 @@ export default function InvoicesPage() {
                             <p className="text-xs text-gray-400">{phonesText(inv.customer)}</p>
                           </div>
                         ) : (
-                          <span className="text-gray-400 italic text-xs">Walk-in</span>
+                          <span className="text-gray-400 italic text-xs">{inv.customerLabel || 'Walk-in'}</span>
                         )}
                       </td>
                       <td className="px-4 py-3">
@@ -565,6 +570,9 @@ export default function InvoicesPage() {
 
                 <div className="p-5 space-y-4 overflow-auto max-h-[70vh]">
                   {/* Customer */}
+                  {!selected.customer && (selected as any).customerLabel && (
+                    <div className="p-3 bg-gray-50 rounded-lg text-sm text-gray-600 italic">{(selected as any).customerLabel}</div>
+                  )}
                   {selected.customer && (
                     <div className="p-3 bg-gray-50 rounded-lg text-sm">
                       <p className="font-semibold text-gray-800">{selected.customer.name}</p>
@@ -789,6 +797,22 @@ export default function InvoicesPage() {
                   >
                     <Printer className="h-4 w-4" /> Print Receipt
                   </button>
+                  {isManager && !payModal && !returnModal && !confirmCancel && (
+                    <>
+                      <button
+                        onClick={() => setEditingBill(true)}
+                        className="flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-white"
+                      >
+                        <Pencil className="h-4 w-4" /> Edit details
+                      </button>
+                      <button
+                        onClick={() => setDeletingBill(true)}
+                        className="flex items-center gap-2 px-4 py-2 border border-red-300 text-red-700 rounded-lg text-sm font-medium hover:bg-red-50"
+                      >
+                        <Trash2 className="h-4 w-4" /> Delete
+                      </button>
+                    </>
+                  )}
 
                   {balanceDue > 0.005 && selected.status !== 'CANCELLED' && selected.status !== 'RETURNED' &&
                     !payModal && !returnModal && !confirmCancel && (
@@ -844,6 +868,21 @@ export default function InvoicesPage() {
             )}
           </div>
         </div>
+      )}
+      {selected && editingBill && (
+        <EditInvoiceModal
+          invoice={selected as any}
+          onClose={() => setEditingBill(false)}
+          onSaved={(updated) => { setEditingBill(false); setSelected(updated); load(page); }}
+        />
+      )}
+      {selected && deletingBill && (
+        <DeleteConfirmModal
+          previewUrl={`/billing/invoices/${selected.id}/delete-preview`}
+          deleteUrl={`/billing/invoices/${selected.id}`}
+          onClose={() => setDeletingBill(false)}
+          onDeleted={() => { setDeletingBill(false); setSelected(null); load(page); }}
+        />
       )}
     </div>
   );

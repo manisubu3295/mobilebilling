@@ -205,14 +205,6 @@ export class CustomersService {
     });
   }
 
-  // Any AMC / visits already made for it stay, just no longer linked.
-  async removeProduct(customerId: string, id: string, storeId: string) {
-    const owned = await this.prisma.customerProduct.findFirst({ where: { id, customerId, storeId }, select: { id: true } });
-    if (!owned) throw new NotFoundException('Tagged product not found');
-    await this.prisma.customerProduct.delete({ where: { id } });
-    return { ok: true };
-  }
-
   private async assertProduct(storeId: string, productId: string) {
     const product = await this.prisma.product.findFirst({ where: { id: productId, storeId }, select: { id: true } });
     if (!product) throw new NotFoundException('Product not found');
@@ -242,7 +234,7 @@ export class CustomersService {
           serviceJobs: {
             orderBy: { dueDate: 'desc' },
             include: {
-              assignedTo: { select: { name: true } },
+              assignedTo: { select: { id: true, name: true } },
               parts: { include: { sku: { select: { costPrice: true, product: { select: { name: true } } } } } },
               invoice: { select: { id: true, billNo: true, totalAmount: true } },
             },
@@ -367,8 +359,8 @@ export class CustomersService {
         };
       }),
       warranties: warranties.map((w) => ({
-        id: w.id, product: w.product.name, status: w.status, startDate: w.startDate,
-        visitOnly: isVisitOnly(w),
+        id: w.id, product: w.product.name, productId: w.productId, status: w.status, startDate: w.startDate,
+        visitOnly: isVisitOnly(w), notes: w.notes,
         warrantyPeriodMonths: w.warrantyPeriodMonths, serviceFrequency: w.serviceFrequency, frequencyMonths: w.frequencyMonths,
         amcFrom: w.amcFrom, amcTo: w.amcTo, nextServiceDueAt: w.nextServiceDueAt,
         // Every visit on this AMC, newest first, for the service drill-downs.
@@ -378,6 +370,10 @@ export class CustomersService {
           feedback: j.customerFeedback, requestNote: j.requestNote,
           parts: j.parts.map((p) => `${p.sku.product.name} x ${num(p.quantity)}`),
           bill: j.invoice ? { id: j.invoice.id, billNo: j.invoice.billNo, total: round(num(j.invoice.totalAmount)) } : null,
+          // Raw fields for the visit editor on the customer page.
+          assignedTo: j.assignedTo, assignedToName: j.assignedToName, customerFeedback: j.customerFeedback,
+          customerChargeAmount: j.customerChargeAmount?.toString() ?? null, customerChargeNotes: j.customerChargeNotes,
+          staffExpenseAmount: j.staffExpenseAmount?.toString() ?? null, staffExpenseNotes: j.staffExpenseNotes, invoiceId: j.invoiceId,
         })),
       })),
       // What the customer bought (sales bills), line by line.

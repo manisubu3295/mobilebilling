@@ -51,6 +51,7 @@ export interface PrintInvoice {
   gstApplied?: boolean; // undefined (older invoices) is treated as true
   terms?: string | null;
   notes?: string | null;
+  customerLabel?: string | null; // name of a deleted customer, kept on their bills
 }
 
 const PAYMENT_LABELS: Record<string, string> = {
@@ -282,7 +283,7 @@ function buildHtml(invoice: PrintInvoice): string {
 <body>
   ${storeHeaderHtml(invoice.store)}
 
-  ${customerHtml(invoice.customer, 'Billed To')}
+  ${customerHtml(invoice.customer ?? (invoice.customerLabel ? { name: invoice.customerLabel } : null), 'Billed To')}
 
   <div class="meta-box">
     <div>

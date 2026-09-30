@@ -4,7 +4,6 @@ import {
   Post,
   Put,
   Patch,
-  Delete,
   Body,
   Param,
   Query,
@@ -70,12 +69,6 @@ export class CustomersController {
     @CurrentUser('storeId') storeId: string,
   ) {
     return this.customersService.updateProduct(id, productId, storeId, dto);
-  }
-
-  @Delete(':id/products/:productId')
-  @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER)
-  removeProduct(@Param('id') id: string, @Param('productId') productId: string, @CurrentUser('storeId') storeId: string) {
-    return this.customersService.removeProduct(id, productId, storeId);
   }
 
   @Get(':id')

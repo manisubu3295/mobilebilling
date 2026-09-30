@@ -12,6 +12,7 @@ import { PurchaseModal } from '@/components/inventory/PurchaseModal';
 import { StockAdjustModal } from '@/components/inventory/StockAdjustModal';
 import { PurchasesPanel } from '@/components/inventory/PurchasesPanel';
 import { SuppliersPanel } from '@/components/inventory/SuppliersPanel';
+import { DeleteConfirmModal } from '@/components/common/DeleteConfirmModal';
 import { useAuthStore } from '@/store/auth.store';
 import { unitAllowsDecimal } from '@/lib/units';
 
@@ -683,7 +684,9 @@ function AddProductModal({ onClose, onSave }: { onClose: () => void; onSave: () 
 
 /* ── Edit Product Modal ─────────────────────────────────────────────── */
 function EditProductModal({ product, onClose, onSave, onRefresh }: { product: Product; onClose: () => void; onSave: () => void; onRefresh?: () => void }) {
-  const { account } = useAuthStore();
+  const { account, user } = useAuthStore();
+  const canDelete = user?.role === 'SUPER_ADMIN' || user?.role === 'STORE_MANAGER';
+  const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState({
     name: product.name,
     brand: product.brand || '',
@@ -819,12 +822,25 @@ function EditProductModal({ product, onClose, onSave, onRefresh }: { product: Pr
           )}
         </div>
         <div className="flex gap-3 p-6 border-t">
+          {canDelete && (
+            <button onClick={() => setDeleting(true)} className="px-3 py-2 border border-red-200 rounded-lg text-sm text-red-600 hover:bg-red-50" title="Delete this product permanently">
+              Delete
+            </button>
+          )}
           <button onClick={onClose} className="flex-1 py-2 border rounded-lg text-sm text-gray-600 hover:bg-gray-50">Cancel</button>
           <button onClick={handleSave} disabled={saving} className="flex-1 py-2 bg-red-700 text-white rounded-lg text-sm font-medium hover:bg-red-800 disabled:opacity-50">
             {saving ? 'Saving…' : 'Save Changes'}
           </button>
         </div>
       </div>
+      {deleting && (
+        <DeleteConfirmModal
+          previewUrl={`/inventory/products/${product.id}/delete-preview`}
+          deleteUrl={`/inventory/products/${product.id}`}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => { setDeleting(false); onSave(); }}
+        />
+      )}
       {editingSku && (
         <EditSkuModal
           sku={editingSku}

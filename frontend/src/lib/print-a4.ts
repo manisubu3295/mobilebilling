@@ -260,7 +260,7 @@ export function buildA4InvoiceHtml(invoice: PrintInvoice): string {
   <div class="cards">
     <div class="card">
       <div class="label">Bill to</div>
-      <div class="cust-name">${esc(customer?.name || 'Walk-in Customer')}</div>
+      <div class="cust-name">${esc(customer?.name || invoice.customerLabel || 'Walk-in Customer')}</div>
       ${customerAddress ? `<div class="card-line">${esc(customerAddress)}</div>` : ''}
       ${customer?.landmark ? `<div class="card-line">Landmark: ${esc(customer.landmark)}</div>` : ''}
       ${customer?.phone ? `<div class="card-line">Ph: ${esc(phonesText(customer))}</div>` : ''}

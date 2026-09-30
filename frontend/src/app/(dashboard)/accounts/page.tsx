@@ -220,7 +220,7 @@ export default function AccountsPage() {
     return [
       r.billNo || r.invoiceNumber,
       new Date(r.createdAt).toLocaleDateString('en-IN'),
-      r.customer?.name || 'Walk-in',
+      r.customer?.name || ((r as any).customerLabel as string | undefined) || 'Walk-in',
       r.customer?.gstin || '',
       taxableOf(r).toFixed(2),
       t.cgst.toFixed(2),
@@ -350,7 +350,7 @@ export default function AccountsPage() {
       ...data.outstandingInvoices.map((inv) =>
         [
           inv.invoiceNumber,
-          esc(inv.customer?.name || 'Walk-in'),
+          esc(inv.customer?.name || ((inv as any).customerLabel as string | undefined) || 'Walk-in'),
           esc(phonesText(inv.customer)),
           inv.totalAmount,
           inv.paidAmount,
@@ -522,7 +522,7 @@ export default function AccountsPage() {
           body: [
             ...data.outstandingInvoices.map((inv) => [
               inv.invoiceNumber,
-              inv.customer?.name || 'Walk-in',
+              inv.customer?.name || ((inv as any).customerLabel as string | undefined) || 'Walk-in',
               fmtNum(inv.totalAmount),
               fmtNum(inv.paidAmount),
               fmtNum(inv.balance),
@@ -812,7 +812,7 @@ export default function AccountsPage() {
                           </span>
                         </div>
                         <p className="font-semibold text-sm text-gray-800">
-                          {inv.customer?.name || 'Walk-in Customer'}
+                          {inv.customer?.name || ((inv as any).customerLabel as string | undefined) || 'Walk-in Customer'}
                         </p>
                         {inv.customer?.phone && <p className="text-xs text-gray-500">{phonesText(inv.customer)}</p>}
                         <div className="flex justify-between text-xs mt-1">
@@ -845,7 +845,7 @@ export default function AccountsPage() {
                               {inv.invoiceNumber}
                             </td>
                             <td className="px-4 py-3">
-                              <p className="font-medium text-gray-800">{inv.customer?.name || 'Walk-in'}</p>
+                              <p className="font-medium text-gray-800">{inv.customer?.name || ((inv as any).customerLabel as string | undefined) || 'Walk-in'}</p>
                               {inv.customer?.phone && (
                                 <p className="text-xs text-gray-400">{phonesText(inv.customer)}</p>
                               )}
@@ -957,7 +957,7 @@ export default function AccountsPage() {
                         {gstRows.map((r) => (
                           <tr key={r.invoiceNumber} className="hover:bg-gray-50/60">
                             <td className="px-4 py-2.5 font-mono text-xs text-red-700 font-bold">{r.billNo || r.invoiceNumber}</td>
-                            <td className="px-4 py-2.5 text-gray-700">{r.customer?.name || 'Walk-in'}</td>
+                            <td className="px-4 py-2.5 text-gray-700">{r.customer?.name || ((r as any).customerLabel as string | undefined) || 'Walk-in'}</td>
                             <td className="px-4 py-2.5 text-xs font-mono text-gray-500">{r.customer?.gstin || '—'}</td>
                             <td className="px-4 py-2.5 text-right text-gray-700">{fmt(taxableOf(r))}</td>
                             <td className="px-4 py-2.5 text-right text-gray-700">{fmt(r.taxAmount)}</td>
