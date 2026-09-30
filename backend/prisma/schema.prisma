@@ -213,6 +213,8 @@ model Store {
   reviewLink        String? @map("review_link")
   waBillMessage     String? @map("wa_bill_message")
   waReminderMessage String? @map("wa_reminder_message")
+  // Staff pay rule switches (see src/staff/pay-rules.ts); null = defaults.
+  staffPayRules     Json?   @map("staff_pay_rules")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 

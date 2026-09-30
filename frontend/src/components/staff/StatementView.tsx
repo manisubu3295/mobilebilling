@@ -3,11 +3,13 @@
 import React from 'react';
 import { Printer, Trash2 } from 'lucide-react';
 import { openPrintPreview } from '@/store/print.store';
+import { PayRules, rulesText } from './PayRules';
 
 export interface Statement {
   staff: { id: string; name: string; role: string; phone: string | null };
   profile: { monthlySalary: number | null; dailyAllowance: number | null; workingDays: number; startDate: string } | null;
   month: string;
+  rules?: PayRules;
   attendance: Array<{ id: string; date: string; status: 'PRESENT' | 'HALF_DAY' | 'ABSENT' | 'LEAVE'; confirmed: boolean; note: string | null }>;
   counts: { present: number; halfDay: number; absent: number; leave: number; pending: number; unmarked: number };
   salary: { monthly: number; perDay: number; eligibleDays: number; base: number; deduction: number; earned: number };
@@ -96,7 +98,7 @@ export function StatementView({ st, onDeleteExpense, onDeletePayment }: {
               {st.salary.monthly > 0 && (
                 <>
                   <Row label={`Salary ${money(st.salary.monthly)}/month · ${st.salary.eligibleDays} day(s) counted`} value={money(st.salary.base)} />
-                  {st.salary.deduction > 0 && <Row label={`Absent / half-day cut (${money(st.salary.perDay)} a day)`} value={'− ' + money(st.salary.deduction)} />}
+                  {st.salary.deduction > 0 && <Row label={`Attendance cut (${money(st.salary.perDay)} a day)`} value={'− ' + money(st.salary.deduction)} />}
                 </>
               )}
               {st.allowance.rate > 0 && <Row label={`Daily allowance ${money(st.allowance.rate)} × ${st.allowance.days} day(s)`} value={money(st.allowance.earned)} />}
@@ -107,6 +109,7 @@ export function StatementView({ st, onDeleteExpense, onDeletePayment }: {
               <div className={`flex justify-between border-t pt-1.5 text-base font-bold ${owed ? 'text-red-700' : 'text-green-700'}`}>
                 <span>{owed ? 'Balance to pay' : 'Paid in advance'}</span><span>{money(Math.abs(t.closing))}</span>
               </div>
+              {st.rules && <p className="pt-1 text-xs text-gray-500">Pay rules: {rulesText(st.rules)}</p>}
             </div>
           )}
         </section>
@@ -183,9 +186,10 @@ export function printStatement(st: Statement, storeName: string) {
     <h1>${esc(storeName)}</h1>
     <p>Staff statement — <b>${esc(st.staff.name)}</b> · ${esc(monthName(st.month))}</p>
     <p>Attendance: ${st.counts.present} present, ${st.counts.halfDay} half day, ${st.counts.absent} absent, ${st.counts.leave} leave</p>
+    ${st.rules ? `<p style="font-size:9pt;color:#555">Pay rules: ${esc(rulesText(st.rules))}</p>` : ''}
     <h2>Earned</h2><table>${rows([
       ...(st.salary.monthly ? [['Salary', `${money(st.salary.monthly)}/month, ${st.salary.eligibleDays} day(s)`, money(st.salary.base)] as [string, string, string]] : []),
-      ...(st.salary.deduction ? [['Absent / half-day cut', `${money(st.salary.perDay)} a day`, '− ' + money(st.salary.deduction)] as [string, string, string]] : []),
+      ...(st.salary.deduction ? [['Attendance cut', `${money(st.salary.perDay)} a day`, '− ' + money(st.salary.deduction)] as [string, string, string]] : []),
       ...(st.allowance.rate ? [['Daily allowance', `${money(st.allowance.rate)} × ${st.allowance.days}`, money(st.allowance.earned)] as [string, string, string]] : []),
       ...st.expenses.filter((e) => e.status === 'APPROVED').map((e) => [`Expense · ${dshort(e.date)}`, `${CATEGORY[e.category] ?? e.category}${e.note ? ' · ' + e.note : ''}`, money(e.amount)] as [string, string, string]),
     ])}<tr class="tot"><td colspan="2">Earned this month</td><td class="n">${money(t.earned)}</td></tr></table>

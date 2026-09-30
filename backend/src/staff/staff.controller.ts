@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { AttendanceStatus, Role, StaffExpenseStatus, StaffPaymentKind } from '@prisma/client';
 import {
-  ArrayMinSize, IsArray, IsDateString, IsEnum, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateIf, ValidateNested,
+  ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateIf, ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -9,6 +9,7 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { StaffService } from './staff.service';
+import { PayRules } from './pay-rules';
 
 const ADMIN = [Role.SUPER_ADMIN, Role.STORE_MANAGER];
 const EVERYONE = [Role.SUPER_ADMIN, Role.STORE_MANAGER, Role.BILLING_CLERK, Role.INVENTORY_MANAGER, Role.SERVICE_STAFF];
@@ -20,6 +21,14 @@ class PayProfileDto {
   @ValidateIf((o) => o.dailyAllowance !== undefined && o.dailyAllowance !== null) @IsNumber() @Min(0) dailyAllowance?: number | null;
   @IsOptional() @IsInt() @Min(1) @Max(31) workingDays?: number;
   @IsOptional() @IsDateString() startDate?: string;
+}
+
+class PayRulesDto implements Partial<PayRules> {
+  @IsOptional() @IsBoolean() absentCut?: boolean;
+  @IsOptional() @IsBoolean() halfDayCut?: boolean;
+  @IsOptional() @IsBoolean() halfDayAllowance?: boolean;
+  @IsOptional() @IsBoolean() leavePaid?: boolean;
+  @IsOptional() @IsBoolean() prorateMonth?: boolean;
 }
 
 class MarkEntryDto {
@@ -91,6 +100,18 @@ export class StaffController {
   }
 
   // ── Admin ──
+  @Get('pay-rules')
+  @Roles(...ADMIN)
+  getPayRules(@CurrentUser('storeId') storeId: string) {
+    return this.staff.payRules(storeId);
+  }
+
+  @Put('pay-rules')
+  @Roles(Role.SUPER_ADMIN)
+  setPayRules(@CurrentUser('storeId') storeId: string, @Body() dto: PayRulesDto) {
+    return this.staff.setPayRules(storeId, dto);
+  }
+
   @Get('summary')
   @Roles(...ADMIN)
   summary(@CurrentUser('storeId') storeId: string, @Query('month') month?: string) {

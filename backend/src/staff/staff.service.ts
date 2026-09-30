@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AttendanceStatus, Role, ServiceJobStatus, StaffExpenseStatus, StaffPaymentKind } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { PAY_RULE_KEYS, PayRules, readPayRules } from './pay-rules';
 
 // Calendar days are stored as DATE; work in UTC midnights of 'YYYY-MM-DD'.
 const day = (d: string) => new Date(`${d}T00:00:00.000Z`);
@@ -56,6 +57,18 @@ export class StaffService {
   }
 
   // ── Pay settings ────────────────────────────────────────────────────────
+
+  async payRules(storeId: string): Promise<PayRules> {
+    const s = await this.prisma.store.findUnique({ where: { id: storeId }, select: { staffPayRules: true } });
+    return readPayRules(s?.staffPayRules);
+  }
+
+  async setPayRules(storeId: string, changes: Partial<PayRules>) {
+    const rules = await this.payRules(storeId);
+    for (const k of PAY_RULE_KEYS) if (typeof changes[k] === 'boolean') rules[k] = changes[k]!;
+    await this.prisma.store.update({ where: { id: storeId }, data: { staffPayRules: rules as any } });
+    return rules;
+  }
 
   async setPayProfile(storeId: string, userId: string, dto: PayProfileInput) {
     const u = await this.staffUser(storeId, userId);
@@ -222,8 +235,8 @@ export class StaffService {
     };
   }
 
-  // One month's figures. The running month counts salary only up to today.
-  private monthFigures(month: string, led: Ledger, profile: { monthlySalary: unknown; dailyAllowance: unknown; workingDays: number; startDate: Date } | null) {
+  // One month's figures, following the shop's pay rules.
+  private monthFigures(month: string, led: Ledger, profile: { monthlySalary: unknown; dailyAllowance: unknown; workingDays: number; startDate: Date } | null, rules: PayRules) {
     const { start, end, days } = monthBounds(month);
     const inMonth = <T extends { date: Date }>(list: T[]) => list.filter((x) => x.date >= start && x.date <= end);
     const today = day(todayIst());
@@ -241,14 +254,16 @@ export class StaffService {
     let salaryBase = 0; let deduction = 0; let eligibleDays = 0; let perDay = 0;
     if (monthly && payFrom) {
       const from = payFrom > start ? payFrom : start;
-      const to = today < end ? today : end;
+      // Prorating off: the whole month counts once it has begun.
+      const to = rules.prorateMonth ? (today < end ? today : end) : (today >= start ? end : new Date(start.getTime() - 864e5));
       eligibleDays = to >= from ? Math.round((to.getTime() - from.getTime()) / 864e5) + 1 : 0;
       salaryBase = (monthly * eligibleDays) / days;
       perDay = monthly / (profile!.workingDays || 26);
-      deduction = Math.min(salaryBase, perDay * (absent + 0.5 * half));
+      const cutDays = (rules.absentCut ? absent : 0) + (rules.halfDayCut ? 0.5 * half : 0) + (rules.leavePaid ? 0 : leave);
+      deduction = Math.min(salaryBase, perDay * cutDays);
     }
     const rate = profile?.dailyAllowance ? Number(profile.dailyAllowance) : 0;
-    const allowanceDays = present + 0.5 * half;
+    const allowanceDays = present + (rules.halfDayAllowance ? 0.5 * half : 0);
     const allowance = rate * allowanceDays;
 
     const expenses = inMonth(led.expenses);
@@ -269,7 +284,8 @@ export class StaffService {
     };
   }
 
-  async statement(storeId: string, userId: string, month: string) {
+  async statement(storeId: string, userId: string, month: string, shopRules?: PayRules) {
+    const rules = shopRules ?? (await this.payRules(storeId));
     const u = await this.staffUser(storeId, userId);
     const { end } = monthBounds(month);
     const led = await this.ledger(storeId, userId, end);
@@ -282,11 +298,11 @@ export class StaffService {
     if (firsts.length) {
       let m = ym(new Date(Math.min(...firsts.map((d) => d.getTime()))));
       while (m < month) {
-        opening += this.monthFigures(m, led, profile).net;
+        opening += this.monthFigures(m, led, profile, rules).net;
         m = nextMonth(m);
       }
     }
-    const f = this.monthFigures(month, led, profile);
+    const f = this.monthFigures(month, led, profile, rules);
     return {
       staff: { id: u.id, name: u.name, role: u.role, phone: u.phone },
       profile: profile && {
@@ -295,6 +311,7 @@ export class StaffService {
         workingDays: profile.workingDays, startDate: ymd(profile.startDate),
       },
       month,
+      rules,
       attendance: f.att.map((a) => ({ id: a.id, date: ymd(a.date), status: a.status, confirmed: a.confirmed, note: a.note })),
       counts: f.counts,
       salary: f.salary,
@@ -315,10 +332,10 @@ export class StaffService {
 
   // Everyone's month at a glance, with what the shop owes each of them.
   async summary(storeId: string, month: string) {
-    const staff = await this.staffList(storeId);
+    const [staff, rules] = await Promise.all([this.staffList(storeId), this.payRules(storeId)]);
     const rows = [];
     for (const s of staff) {
-      const st = await this.statement(storeId, s.id, month);
+      const st = await this.statement(storeId, s.id, month, rules);
       rows.push({
         userId: s.id, name: s.name, role: s.role,
         pay: st.profile ? [st.profile.monthlySalary ? `₹${st.profile.monthlySalary}/month` : null, st.profile.dailyAllowance ? `₹${st.profile.dailyAllowance}/day` : null].filter(Boolean).join(' + ') || null : null,
@@ -327,6 +344,7 @@ export class StaffService {
     }
     return {
       month,
+      rules,
       staff: rows,
       totals: {
         earned: round2(rows.reduce((s, r) => s + r.earned, 0)),

@@ -133,7 +133,7 @@ export function PayProfileModal({ userId, name, profile, onClose, onSaved }: {
       <button onClick={save} disabled={saving} className="flex-1 rounded-lg bg-red-700 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50">{saving ? 'Saving…' : 'Save'}</button>
     </>}>
       {error && <p className="rounded bg-red-50 p-2 text-sm text-red-600">{error}</p>}
-      <p className="text-xs text-gray-500">Fill one or both. Salary is cut for absent days (half for a half day); the allowance is paid per day present.</p>
+      <p className="text-xs text-gray-500">Fill one or both. How absent days, half days and leave change pay is set under Pay rules (Pay &amp; balance tab).</p>
       <div className="grid grid-cols-2 gap-3">
         <Label text="Monthly salary ₹"><input type="number" min={0} value={salary} onChange={(e) => setSalary(e.target.value)} className={inputCls} placeholder="—" /></Label>
         <Label text="Daily allowance ₹"><input type="number" min={0} value={allowance} onChange={(e) => setAllowance(e.target.value)} className={inputCls} placeholder="—" /></Label>

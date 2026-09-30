@@ -6,6 +6,8 @@ import { CalendarCheck, Check, ChevronLeft, ChevronRight, Users, Wallet, X } fro
 import api from '@/lib/api';
 import { localDateString } from '@/lib/local-date';
 import { STATUS, money, monthName } from '@/components/staff/StatementView';
+import { PayRulesCard } from '@/components/staff/PayRules';
+import { useAuthStore } from '@/store/auth.store';
 
 type Status = 'PRESENT' | 'HALF_DAY' | 'ABSENT' | 'LEAVE';
 interface RegisterRow { userId: string; name: string; role: string; status: Status | null; confirmed: boolean | null; note: string | null; id: string | null }
@@ -132,7 +134,7 @@ function AttendanceRegister({ onChanged }: { onChanged: () => void }) {
           <CalendarCheck className="h-4 w-4" /> {saving ? 'Saving…' : `Save attendance${changed.length ? ` (${changed.length})` : ''}`}
         </button>
         {message && <span className={`text-sm ${message.ok ? 'text-green-700' : 'text-red-600'}`}>{message.text}</span>}
-        <span className="text-xs text-gray-500">P present · ½ half day · A absent · L leave (paid)</span>
+        <span className="text-xs text-gray-500">P present · ½ half day · A absent · L leave</span>
       </div>
     </div>
   );
@@ -141,12 +143,15 @@ function AttendanceRegister({ onChanged }: { onChanged: () => void }) {
 function PaySummary() {
   const [month, setMonth] = useState(localDateString().slice(0, 7));
   const [data, setData] = useState<{ staff: SummaryRow[]; totals: { earned: number; paid: number; closing: number } } | null>(null);
+  const [reload, setReload] = useState(0);
+  const isOwner = useAuthStore((s) => s.user?.role === 'SUPER_ADMIN');
   useEffect(() => {
     setData(null);
     api.get('/staff/summary', { params: { month } }).then(({ data }) => setData(data)).catch(() => setData({ staff: [], totals: { earned: 0, paid: 0, closing: 0 } }));
-  }, [month]);
+  }, [month, reload]);
   return (
     <div className="space-y-3">
+      <PayRulesCard canEdit={isOwner} onSaved={() => setReload((n) => n + 1)} />
       <div className="flex items-center gap-2">
         <button onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month" className="rounded-lg border bg-white p-2 hover:bg-gray-50"><ChevronLeft className="h-4 w-4" /></button>
         <span className="min-w-36 text-center font-semibold">{monthName(month)}</span>
