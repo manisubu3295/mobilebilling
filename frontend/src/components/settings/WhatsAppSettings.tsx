@@ -7,6 +7,7 @@ import { DEFAULT_BILL_MESSAGE, DEFAULT_REMINDER_MESSAGE, PLACEHOLDERS, fillTempl
 
 const SAMPLE = {
   name: 'Ravi', billNo: '045', amount: '4,720.00', date: '05 Oct 2026', link: 'https://…/b/…',
+  details: '*Bill No. 045* · 05 Oct 2026\n\n1. Aqua Magna RO × 1 = ₹4,000.00\n   (Pump 1 year warranty)\n\nSub total: ₹4,000.00\nGST: ₹720.00\n*Total: ₹4,720.00*\nPaid: ₹2,000.00 (cash)\n*Balance due: ₹2,720.00*',
   product: 'Aqua Magna RO', due: '12 Oct 2026',
 };
 

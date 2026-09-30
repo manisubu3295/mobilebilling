@@ -13,7 +13,7 @@ const QUOTATION_PREFIX = 'QUO';
 
 const quotationInclude = {
   store: true,
-  customer: { include: { altPhones: { orderBy: { sortOrder: 'asc' as const }, select: { phone: true, label: true } } } },
+  customer: { include: { altPhones: { orderBy: { sortOrder: 'asc' as const }, select: { phone: true, countryCode: true, label: true } } } },
   createdBy: { select: { name: true, role: true } },
   items: { include: { sku: { include: { product: { include: { category: true } } } } } },
 };

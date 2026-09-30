@@ -8,6 +8,11 @@ export class AltPhoneDto {
   @Matches(/^[0-9+\-\s]{7,15}$/, { message: 'Invalid alternate phone number' })
   phone: string;
 
+  // Country calling code without "+", e.g. 91.
+  @IsOptional()
+  @Matches(/^[0-9]{1,4}$/, { message: 'Country code must be 1 to 4 digits' })
+  countryCode?: string;
+
   // e.g. "Son", "Office"
   @IsOptional()
   @IsString()
@@ -23,6 +28,10 @@ export class CreateCustomerDto {
   @IsString()
   @Matches(/^[0-9+\-\s]{7,15}$/, { message: 'Invalid phone number' })
   phone: string;
+
+  @IsOptional()
+  @Matches(/^[0-9]{1,4}$/, { message: 'Country code must be 1 to 4 digits' })
+  countryCode?: string;
 
   // @IsOptional() alone only skips validation for undefined/null — an empty
   // string (what the "New Customer" form sends when the field is left blank)

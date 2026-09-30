@@ -4,7 +4,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Search, Users, Plus, Phone, ChevronRight, X, Pencil, UserCheck, UserX } from 'lucide-react';
 import api from '@/lib/api';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ProductTag, ProductTagRows, saveProductTags, useCanTagProducts } from '@/components/customers/ProductTagger';
+import { CustomerFormModal } from '@/components/customers/CustomerFormModal';
 
 interface Customer {
   id: string;
@@ -19,7 +19,8 @@ interface Customer {
   isActive: boolean;
   customFields: Record<string, any> | null;
   createdAt: string;
-  altPhones?: Array<{ phone: string; label: string | null }>;
+  countryCode?: string;
+  altPhones?: Array<{ phone: string; countryCode?: string; label: string | null }>;
   invoices?: { id: string; invoiceNumber: string; totalAmount: string; status: string; createdAt: string }[];
 }
 
@@ -220,158 +221,6 @@ function CustomersInner() {
           }}
         />
       )}
-    </div>
-  );
-}
-
-function CustomerFormModal({ customer, onClose, onSave }: { customer?: Customer; onClose: () => void; onSave: () => void }) {
-  const isEdit = !!customer;
-  const [form, setForm] = useState({
-    name: customer?.name ?? '',
-    phone: customer?.phone ?? '',
-    email: customer?.email ?? '',
-    address: customer?.address ?? '',
-    city: customer?.city ?? '',
-    landmark: customer?.landmark ?? '',
-    gstin: customer?.gstin ?? '',
-    cardNo: customer?.cardNo ?? '',
-  });
-  // Other numbers (son, office…); the main phone stays the one above.
-  const [alts, setAlts] = useState<Array<{ phone: string; label: string }>>(
-    () => (customer?.altPhones ?? []).map((p) => ({ phone: p.phone, label: p.label ?? '' })),
-  );
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const canTag = useCanTagProducts();
-  const [tags, setTags] = useState<ProductTag[]>([]);
-  // Set once the customer is saved, so a retry after a product error only
-  // saves the remaining products (never a second customer).
-  const [savedId, setSavedId] = useState<string | null>(null);
-
-  const handleSave = async () => {
-    setError('');
-    if (!form.name || !form.phone) { setError('Name and phone are required.'); return; }
-    if (tags.some((t) => !t.productId)) { setError('Select a product for each product row, or remove the empty row.'); return; }
-    setSaving(true);
-    let customerId = savedId;
-    try {
-      if (!customerId) {
-        const payload = {
-          ...form,
-          altPhones: alts.filter((a) => a.phone.trim()).map((a) => ({ phone: a.phone.trim(), label: a.label.trim() || undefined })),
-        };
-        if (isEdit) {
-          await api.put(`/customers/${customer!.id}`, payload);
-          customerId = customer!.id;
-        } else {
-          const { data } = await api.post('/customers', payload);
-          customerId = data.id as string;
-        }
-        setSavedId(customerId);
-      }
-    } catch (e: any) {
-      setError(e.response?.data?.message || `Failed to ${isEdit ? 'update' : 'create'} customer`);
-      setSaving(false);
-      return;
-    }
-    if (tags.length) {
-      const { remaining, savedCount, error: tagError } = await saveProductTags(customerId!, tags);
-      setTags(remaining);
-      if (tagError) {
-        setError(`Customer saved${savedCount ? ` with ${savedCount} product${savedCount === 1 ? '' : 's'}` : ''}. ${tagError}`);
-        setSaving(false);
-        return;
-      }
-    }
-    setSaving(false);
-    onSave();
-  };
-
-  const f = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setForm((p) => ({ ...p, [k]: e.target.value }));
-  // Once the customer is saved, closing still refreshes the list.
-  const close = () => (savedId ? onSave() : onClose());
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      {/* Capped to the screen height: the fields scroll, the header and the
-          Save button stay visible. */}
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] flex flex-col">
-        <div className="flex items-center gap-2 px-6 py-4 border-b shrink-0">
-          <Users className="h-5 w-5 text-red-700" />
-          <h2 className="text-lg font-bold">{isEdit ? 'Edit Customer' : 'Add Customer'}</h2>
-          <button onClick={close} aria-label="Close" className="ml-auto text-gray-400 hover:text-gray-700 text-2xl">&times;</button>
-        </div>
-        <div className="p-6 space-y-3 overflow-y-auto min-h-0">
-          {error && <p className="text-sm text-red-600 bg-red-50 p-2 rounded">{error}</p>}
-          {[
-            { label: 'Full Name *', key: 'name', placeholder: '' },
-            { label: 'Phone *', key: 'phone', placeholder: '9876543210' },
-            { label: '__alts__', key: '__alts__', placeholder: '' },
-            { label: 'Email', key: 'email', placeholder: '' },
-            { label: 'Address', key: 'address', placeholder: '' },
-            { label: 'City', key: 'city', placeholder: '' },
-            { label: 'Land Mark', key: 'landmark', placeholder: '' },
-            { label: 'GSTIN', key: 'gstin', placeholder: '33XXXXX1234X1ZX' },
-            { label: 'Card No / Customer ID', key: 'cardNo', placeholder: 'Number on the warranty card' },
-          ].map(({ label, key, placeholder }) => key === '__alts__' ? (
-            <div key={key} className="space-y-2">
-              {alts.map((a, i) => (
-                <div key={i} className="flex gap-2">
-                  <input
-                    type="tel"
-                    value={a.phone}
-                    onChange={(e) => setAlts((l) => l.map((x, j) => (j === i ? { ...x, phone: e.target.value } : x)))}
-                    placeholder="Other number"
-                    aria-label={`Other number ${i + 1}`}
-                    className="min-w-0 flex-[3] border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-                  />
-                  <input
-                    value={a.label}
-                    onChange={(e) => setAlts((l) => l.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
-                    placeholder="Whose? e.g. Son"
-                    maxLength={30}
-                    aria-label={`Label for number ${i + 1}`}
-                    className="min-w-0 flex-[2] border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-                  />
-                  <button type="button" onClick={() => setAlts((l) => l.filter((_, j) => j !== i))} aria-label={`Remove number ${i + 1}`} className="px-2 text-gray-400 hover:text-red-600">
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              ))}
-              <button type="button" onClick={() => setAlts((l) => [...l, { phone: '', label: '' }])} className="flex items-center gap-1 text-xs font-medium text-red-700 hover:text-red-800">
-                <Plus className="h-3.5 w-3.5" /> Add another number
-              </button>
-            </div>
-          ) : (
-            <div key={key}>
-              <label className="block text-xs font-medium text-gray-600 mb-1">{label}</label>
-              <input
-                type="text"
-                value={(form as any)[key]}
-                onChange={key === 'gstin' ? (e) => setForm((p) => ({ ...p, gstin: e.target.value.toUpperCase() })) : f(key)}
-                placeholder={placeholder}
-                className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-              />
-            </div>
-          ))}
-          {canTag && (
-            <div className="border-t pt-4">
-              <p className="text-sm font-semibold text-gray-800">Products they have</p>
-              <p className="mb-2 text-xs text-gray-500">
-                Bought earlier or elsewhere, without a bill here. It shows in the customer&apos;s history; service can be scheduled now or later.
-              </p>
-              <ProductTagRows tags={tags} onChange={setTags} />
-            </div>
-          )}
-        </div>
-        <div className="flex gap-3 px-6 py-4 border-t shrink-0">
-          <button onClick={close} className="flex-1 py-2 border rounded-lg text-sm text-gray-600 hover:bg-gray-50">{savedId ? 'Close' : 'Cancel'}</button>
-          <button onClick={handleSave} disabled={saving} className="flex-1 py-2 bg-red-700 text-white rounded-lg text-sm font-medium hover:bg-red-800 disabled:opacity-50">
-            {saving ? 'Saving…' : savedId ? 'Save products' : isEdit ? 'Save Changes' : 'Add Customer'}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

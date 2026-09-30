@@ -7,7 +7,6 @@ import { PartScanner } from '@/components/billing/PartScanner';
 import { CartTable } from '@/components/billing/CartTable';
 import { PaymentPanel } from '@/components/billing/PaymentPanel';
 import { InvoiceSummary } from '@/components/billing/InvoiceSummary';
-import { PaymentQr } from '@/components/billing/PaymentQr';
 import { ThermalReceipt } from '@/components/billing/ThermalReceipt';
 import { CustomerSearch } from '@/components/billing/CustomerSearch';
 import { RecentBills } from '@/components/billing/RecentBills';
@@ -116,9 +115,6 @@ export default function CheckoutPage() {
           </div>
           <div id="print-root" ref={printRef}>
             <ThermalReceipt invoice={createdInvoice} />
-          </div>
-          <div className="no-print mt-6">
-            <PaymentQr invoiceId={createdInvoice.id} totalAmount={createdInvoice.totalAmount} />
           </div>
           {sharing && <WhatsAppBillModal bill={createdInvoice} onClose={() => setSharing(false)} />}
         </div>

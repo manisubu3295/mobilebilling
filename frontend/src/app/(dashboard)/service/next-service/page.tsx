@@ -9,7 +9,7 @@ import { localDateString } from '@/lib/local-date';
 import { techLabel } from '@/components/service/TechnicianPicker';
 import { CloseVisitModal } from '@/components/service/ServiceAdminModals';
 import { useRouter } from 'next/navigation';
-import { DEFAULT_REMINDER_MESSAGE, Messaging, dateText, fillTemplate, loadMessaging, openWhatsApp } from '@/lib/whatsapp';
+import { DEFAULT_REMINDER_MESSAGE, Messaging, dateText, fillTemplate, loadMessaging, openWhatsApp, phoneLabel } from '@/lib/whatsapp';
 
 interface DueJob {
   id: string;
@@ -23,8 +23,8 @@ interface DueJob {
   invoice?: unknown;
   warranty: {
     customer: {
-      id: string; name: string; phone: string; address: string | null; cardNo?: string | null;
-      altPhones?: Array<{ phone: string; label: string | null }>;
+      id: string; name: string; phone: string; countryCode?: string; address: string | null; cardNo?: string | null;
+      altPhones?: Array<{ phone: string; countryCode?: string; label: string | null }>;
     };
     product: { name: string };
   };
@@ -292,7 +292,7 @@ function DueCard({ job, isAdmin, staff, onReminded, onAssign, onReschedule, onCl
   const dueText = new Date(job.dueDate).toLocaleDateString('en-IN', { dateStyle: 'medium' });
   // Sending the reminder marks the visit as reminded.
   const sendReminder = () => {
-    openWhatsApp(c.phone, reminder);
+    openWhatsApp(c.phone, reminder, c.countryCode);
     if (!job.remindedAt) onReminded(true);
   };
 
@@ -424,7 +424,8 @@ function ReminderQueue({ jobs, text, onSent, onClose }: {
     );
   }
   const c = job.warranty.customer;
-  const numbers = [c.phone, ...(c.altPhones ?? []).map((p) => p.phone)];
+  const numbers = [{ phone: c.phone, cc: c.countryCode }, ...(c.altPhones ?? []).map((p) => ({ phone: p.phone, cc: p.countryCode }))];
+  const cc = numbers.find((n) => n.phone === phone)?.cc;
   const next = () => setI((n) => n + 1);
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4" role="dialog" aria-label="Send reminders">
@@ -437,7 +438,7 @@ function ReminderQueue({ jobs, text, onSent, onClose }: {
         {numbers.length > 1 && (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {numbers.map((n) => (
-              <button key={n} onClick={() => setPhone(n)} className={`rounded-full border px-2.5 py-1 text-xs ${phone === n ? 'border-green-600 bg-green-50 text-green-800' : 'text-gray-600'}`}>{n}</button>
+              <button key={n.phone} onClick={() => setPhone(n.phone)} className={`rounded-full border px-2.5 py-1 text-xs ${phone === n.phone ? 'border-green-600 bg-green-50 text-green-800' : 'text-gray-600'}`}>{phoneLabel(n.phone, n.cc)}</button>
             ))}
           </div>
         )}
@@ -445,7 +446,7 @@ function ReminderQueue({ jobs, text, onSent, onClose }: {
         <div className="mt-4 flex gap-3">
           <button onClick={next} className="flex-1 rounded-lg border py-2 text-sm text-gray-600 hover:bg-gray-50">Skip</button>
           <button
-            onClick={() => { openWhatsApp(phone, text(job)); onSent(job); next(); }}
+            onClick={() => { openWhatsApp(phone, text(job), cc); onSent(job); next(); }}
             className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-green-600 py-2 text-sm font-semibold text-white hover:bg-green-700"
           >
             <MessageCircle className="h-4 w-4" /> Send &amp; next

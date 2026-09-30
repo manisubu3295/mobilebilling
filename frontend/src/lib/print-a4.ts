@@ -2,9 +2,11 @@ import type { PrintInvoice } from './print-receipt';
 import { activeServiceTypes, serviceTypeLabel } from './service-types';
 
 // Every number of the customer for the bill header: "98xxx, 97xxx (Son)".
-export function phonesText(c?: { phone?: string | null; altPhones?: Array<{ phone: string; label?: string | null }> | null } | null): string {
+export function phonesText(c?: { phone?: string | null; countryCode?: string | null; altPhones?: Array<{ phone: string; countryCode?: string | null; label?: string | null }> | null } | null): string {
   if (!c) return '';
-  return [c.phone, ...(c.altPhones ?? []).map((p) => (p.label ? `${p.phone} (${p.label})` : p.phone))].filter(Boolean).join(', ');
+  // Indian numbers as typed; others with their "+code".
+  const num = (phone: string, cc?: string | null) => (cc && cc !== '91' ? `+${cc} ${phone}` : phone);
+  return [c.phone ? num(c.phone, c.countryCode) : '', ...(c.altPhones ?? []).map((p) => (p.label ? `${num(p.phone, p.countryCode)} (${p.label})` : num(p.phone, p.countryCode)))].filter(Boolean).join(', ');
 }
 
 // Bill notes worth printing — not the internal marker on bills made from a service visit.

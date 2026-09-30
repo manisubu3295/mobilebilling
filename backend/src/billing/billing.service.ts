@@ -13,6 +13,7 @@ import { assignBillNo, assertBillNoFree, billNoGaps, checkBillNo, nextInvoiceNum
 import { resolveTerms } from './bill-terms';
 import { recordMovement } from '../inventory/stock-movements';
 import { assertServiceType } from '../service-types/service-types';
+import { printableBill } from './printable-bill';
 
 const DISCOUNT_HARD_CAP = 15;
 export const SERVICE_CHARGE_PRODUCT_NAME = 'Service Visit Charge';
@@ -21,6 +22,10 @@ const SERVICE_CHARGE_CATEGORY_NAME = 'Services';
 @Injectable()
 export class BillingService {
   constructor(private prisma: PrismaService) {}
+
+  printableBill(id: string) {
+    return printableBill(this.prisma as any, id);
+  }
 
   private seriesParam(series: string): BillSeries {
     if (!Object.values(BillSeries).includes(series as BillSeries)) throw new BadRequestException('Unknown bill series');
@@ -411,7 +416,7 @@ export class BillingService {
           },
         },
         payments: true,
-        customer: { include: { altPhones: { orderBy: { sortOrder: 'asc' as const }, select: { phone: true, label: true } } } },
+        customer: { include: { altPhones: { orderBy: { sortOrder: 'asc' as const }, select: { phone: true, countryCode: true, label: true } } } },
         store: true,
         createdBy: { select: { name: true, role: true } },
         technician: { select: { id: true, name: true } },
@@ -482,7 +487,7 @@ export class BillingService {
           },
         },
         payments: true,
-        customer: { include: { altPhones: { orderBy: { sortOrder: 'asc' as const }, select: { phone: true, label: true } } } },
+        customer: { include: { altPhones: { orderBy: { sortOrder: 'asc' as const }, select: { phone: true, countryCode: true, label: true } } } },
         store: true,
         createdBy: { select: { name: true, role: true } },
         technician: { select: { id: true, name: true } },
@@ -551,7 +556,7 @@ export class BillingService {
     const [data, total] = await Promise.all([
       this.prisma.invoice.findMany({
         where,
-        include: { customer: { include: { altPhones: { orderBy: { sortOrder: 'asc' as const }, select: { phone: true, label: true } } } }, createdBy: { select: { name: true } }, technician: { select: { name: true } } },
+        include: { customer: { include: { altPhones: { orderBy: { sortOrder: 'asc' as const }, select: { phone: true, countryCode: true, label: true } } } }, createdBy: { select: { name: true } }, technician: { select: { name: true } } },
         orderBy: { createdAt: 'desc' },
         skip,
         take: limit,
@@ -803,7 +808,7 @@ export class BillingService {
             },
           },
           payments: true,
-          customer: { include: { altPhones: { orderBy: { sortOrder: 'asc' as const }, select: { phone: true, label: true } } } },
+          customer: { include: { altPhones: { orderBy: { sortOrder: 'asc' as const }, select: { phone: true, countryCode: true, label: true } } } },
           store: true,
           createdBy: { select: { name: true, role: true } },
           technician: { select: { id: true, name: true } },

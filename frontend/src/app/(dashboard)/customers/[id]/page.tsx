@@ -14,6 +14,7 @@ import { WarrantyCardModal } from '@/components/service/WarrantyCardModal';
 import { AmcEditModal, AmcForEdit, VisitEditModal, VisitForEdit, frequencyLabel } from '@/components/service/ServiceAdminModals';
 import { DeleteConfirmModal } from '@/components/common/DeleteConfirmModal';
 import { ShareableBill, WhatsAppBillModal } from '@/components/billing/WhatsAppBillModal';
+import { phoneLabel, waNumber } from '@/lib/whatsapp';
 import { ProductTag, ProductTagRows, newProductTag, saveProductTags, useCanTagProducts } from '@/components/customers/ProductTagger';
 import { EditOwnedProductModal, OwnedProduct, ScheduleServiceModal } from '@/components/customers/OwnedProductModals';
 import { useAuthStore } from '@/store/auth.store';
@@ -22,7 +23,8 @@ interface History {
   customer: {
     id: string; name: string; phone: string; email: string | null; address: string | null; city: string | null;
     landmark: string | null; gstin: string | null; cardNo: string | null; isActive: boolean; createdAt: string;
-    altPhones?: Array<{ phone: string; label: string | null }>;
+    countryCode?: string;
+    altPhones?: Array<{ phone: string; countryCode?: string; label: string | null }>;
   };
   summary: {
     totalBusiness: number; paid: number; outstanding: number;
@@ -48,7 +50,7 @@ type Filter = 'ALL' | 'BILLS' | 'SERVICE' | 'QUOTATION';
 
 const money = (n: number) => '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dateOf = (d: string) => new Date(d).toLocaleDateString('en-IN', { dateStyle: 'medium' });
-const waHref = (phone: string) => `https://wa.me/91${phone.replace(/\D/g, '').replace(/^91/, '')}`;
+const waHref = (phone: string, countryCode?: string) => `https://wa.me/${waNumber(phone, countryCode)}`;
 
 const KIND: Record<History['timeline'][number]['kind'], { label: string; icon: React.ElementType; tone: string }> = {
   SALES_BILL: { label: 'Sales bill', icon: ShoppingCart, tone: 'bg-red-50 text-red-700' },
@@ -140,16 +142,16 @@ export default function CustomerHistoryPage() {
               {!c.isActive && <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-600">Inactive</span>}
             </h1>
             <div className="mt-1 flex flex-wrap items-center gap-3 text-sm">
-              <a href={`tel:${c.phone}`} className="flex items-center gap-1 text-blue-600 hover:underline"><Phone className="h-3.5 w-3.5" /> {c.phone}</a>
-              <a href={waHref(c.phone)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-green-600 hover:underline">
+              <a href={`tel:${c.phone}`} className="flex items-center gap-1 text-blue-600 hover:underline"><Phone className="h-3.5 w-3.5" /> {phoneLabel(c.phone, c.countryCode)}</a>
+              <a href={waHref(c.phone, c.countryCode)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-green-600 hover:underline">
                 <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
               </a>
               {(c.altPhones ?? []).map((p) => (
                 <span key={p.phone} className="flex items-center gap-2">
                   <a href={`tel:${p.phone}`} className="flex items-center gap-1 text-blue-600 hover:underline">
-                    <Phone className="h-3.5 w-3.5" /> {p.phone}{p.label && <span className="text-xs text-gray-500">({p.label})</span>}
+                    <Phone className="h-3.5 w-3.5" /> {phoneLabel(p.phone, p.countryCode)}{p.label && <span className="text-xs text-gray-500">({p.label})</span>}
                   </a>
-                  <a href={waHref(p.phone)} target="_blank" rel="noopener noreferrer" className="text-green-600 hover:underline" aria-label={`WhatsApp ${p.phone}`}>
+                  <a href={waHref(p.phone, p.countryCode)} target="_blank" rel="noopener noreferrer" className="text-green-600 hover:underline" aria-label={`WhatsApp ${p.phone}`}>
                     <MessageCircle className="h-3.5 w-3.5" />
                   </a>
                 </span>

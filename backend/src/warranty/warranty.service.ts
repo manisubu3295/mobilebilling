@@ -58,7 +58,7 @@ const SERVICE_REPORT_JOB_SELECT = {
   warranty: {
     select: {
       id: true, serviceFrequency: true, frequencyMonths: true,
-      customer: { select: { id: true, name: true, phone: true, cardNo: true, address: true, city: true, landmark: true, altPhones: { select: { phone: true, label: true }, orderBy: { sortOrder: 'asc' as const } } } },
+      customer: { select: { id: true, name: true, phone: true, countryCode: true, cardNo: true, address: true, city: true, landmark: true, altPhones: { select: { phone: true, countryCode: true, label: true }, orderBy: { sortOrder: 'asc' as const } } } },
       product: { select: { name: true } },
     },
   },
@@ -100,7 +100,7 @@ function reportJob(j: ReportJobRow) {
 }
 
 const warrantyInclude = {
-  customer: { select: { id: true, name: true, phone: true, address: true, cardNo: true, altPhones: { select: { phone: true, label: true }, orderBy: { sortOrder: 'asc' as const } } } },
+  customer: { select: { id: true, name: true, phone: true, countryCode: true, address: true, cardNo: true, altPhones: { select: { phone: true, countryCode: true, label: true }, orderBy: { sortOrder: 'asc' as const } } } },
   // Always present — the reliable source for "what product is this AMC for",
   // whether or not the warranty came from an actual sale in this system.
   product: { select: { id: true, name: true, brand: true } },
@@ -1478,7 +1478,7 @@ export class WarrantyService {
             : []),
         ],
       },
-      select: { id: true, name: true, phone: true, cardNo: true, address: true, city: true, altPhones: { select: { phone: true, label: true }, orderBy: { sortOrder: 'asc' as const } } },
+      select: { id: true, name: true, phone: true, countryCode: true, cardNo: true, address: true, city: true, altPhones: { select: { phone: true, countryCode: true, label: true }, orderBy: { sortOrder: 'asc' as const } } },
       orderBy: { name: 'asc' },
       take: 500,
     });

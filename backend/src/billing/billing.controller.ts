@@ -67,7 +67,8 @@ export class BillingController {
   @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER, Role.BILLING_CLERK, Role.SERVICE_STAFF)
   async share(@Param('id') id: string, @CurrentUser() user: any) {
     await this.billingService.getInvoice(id, user.storeId, this._staffScope(user));
-    return { token: billToken(user.accountId, id) };
+    // The bill as printed too, so the WhatsApp message can list it in full.
+    return { token: billToken(user.accountId, id), bill: await this.billingService.printableBill(id) };
   }
 
   // Before saving a typed bill number: is it the next one in the series?

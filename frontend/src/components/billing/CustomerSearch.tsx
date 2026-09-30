@@ -3,6 +3,8 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { Search, UserPlus, X } from 'lucide-react';
 import api from '@/lib/api';
+import { CustomerFormModal } from '@/components/customers/CustomerFormModal';
+import { phonesText } from '@/lib/print-a4';
 
 interface Customer {
   id: string;
@@ -11,7 +13,8 @@ interface Customer {
   email?: string;
   cardNo?: string | null;
   customFields?: Record<string, any>;
-  altPhones?: Array<{ phone: string; label: string | null }>;
+  countryCode?: string;
+  altPhones?: Array<{ phone: string; countryCode?: string; label: string | null }>;
 }
 
 interface CustomerSearchProps {
@@ -25,7 +28,6 @@ export function CustomerSearch({ selectedId, onSelect }: CustomerSearchProps) {
   const [selected, setSelected] = useState<Customer | null>(null);
   const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
-  const [newCustomer, setNewCustomer] = useState({ name: '', phone: '', email: '', address: '', city: '', gstin: '', cardNo: '' });
 
   const selectedRef = useRef<Customer | null>(null);
   useEffect(() => { selectedRef.current = selected; }, [selected]);
@@ -88,27 +90,6 @@ export function CustomerSearch({ selectedId, onSelect }: CustomerSearchProps) {
     onSelect(null);
   };
 
-  const handleCreate = async () => {
-    if (!newCustomer.name || !newCustomer.phone) return;
-    try {
-      // Email is optional — send undefined rather than '' when left blank so
-      // the backend's format validation doesn't run against an empty string.
-      const { data } = await api.post('/customers', {
-        ...newCustomer,
-        email: newCustomer.email.trim() || undefined,
-        address: newCustomer.address.trim() || undefined,
-        city: newCustomer.city.trim() || undefined,
-        gstin: newCustomer.gstin.trim() || undefined,
-        cardNo: newCustomer.cardNo.trim() || undefined,
-      });
-      handleSelect(data);
-      setShowCreate(false);
-      setNewCustomer({ name: '', phone: '', email: '', address: '', city: '', gstin: '', cardNo: '' });
-    } catch (err: any) {
-      alert(err.response?.data?.message || 'Failed to create customer');
-    }
-  };
-
   if (selected) {
     return (
       <div className="flex items-center justify-between bg-red-50 border border-red-200 rounded-lg px-3 py-2">
@@ -116,8 +97,7 @@ export function CustomerSearch({ selectedId, onSelect }: CustomerSearchProps) {
           <p className="text-sm font-semibold text-red-900">{selected.name}</p>
           <p className="text-xs text-red-600">
             {selected.cardNo && `#${selected.cardNo} · `}
-            {selected.phone}
-            {!!selected.altPhones?.length && `, ${selected.altPhones.map((p) => p.phone).join(', ')}`}
+            {phonesText(selected)}
             {selected.customFields?.vehicle_no && ` · ${selected.customFields.vehicle_no}`}
             {selected.customFields?.re_model && ` · ${selected.customFields.re_model}`}
           </p>
@@ -172,69 +152,10 @@ export function CustomerSearch({ selectedId, onSelect }: CustomerSearchProps) {
       )}
 
       {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
-          <div className="my-auto bg-white rounded-xl p-6 w-full max-w-sm shadow-xl space-y-4">
-            <h3 className="font-semibold text-lg">New Customer</h3>
-            <input
-              placeholder="Full Name *"
-              value={newCustomer.name}
-              onChange={(e) => setNewCustomer((p) => ({ ...p, name: e.target.value }))}
-              className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-            />
-            <input
-              placeholder="Phone Number *"
-              value={newCustomer.phone}
-              onChange={(e) => setNewCustomer((p) => ({ ...p, phone: e.target.value }))}
-              className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-            />
-            <input
-              placeholder="Email (optional)"
-              value={newCustomer.email}
-              onChange={(e) => setNewCustomer((p) => ({ ...p, email: e.target.value }))}
-              className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-            />
-            <input
-              placeholder="Address (optional)"
-              value={newCustomer.address}
-              onChange={(e) => setNewCustomer((p) => ({ ...p, address: e.target.value }))}
-              className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                placeholder="City (optional)"
-                value={newCustomer.city}
-                onChange={(e) => setNewCustomer((p) => ({ ...p, city: e.target.value }))}
-                className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-              />
-              <input
-                placeholder="Card No (optional)"
-                value={newCustomer.cardNo}
-                onChange={(e) => setNewCustomer((p) => ({ ...p, cardNo: e.target.value }))}
-                className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-              />
-            </div>
-            <input
-              placeholder="GSTIN (optional)"
-              value={newCustomer.gstin}
-              onChange={(e) => setNewCustomer((p) => ({ ...p, gstin: e.target.value.toUpperCase() }))}
-              className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
-            />
-            <div className="flex gap-2 pt-1">
-              <button
-                onClick={() => setShowCreate(false)}
-                className="flex-1 py-2 border rounded-lg text-sm text-gray-600 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleCreate}
-                className="flex-1 py-2 bg-red-700 text-white rounded-lg text-sm font-medium hover:bg-red-800"
-              >
-                Create & Select
-              </button>
-            </div>
-          </div>
-        </div>
+        <CustomerFormModal
+          onClose={() => setShowCreate(false)}
+          onSave={(c) => { setShowCreate(false); if (c) handleSelect(c); }}
+        />
       )}
     </div>
   );

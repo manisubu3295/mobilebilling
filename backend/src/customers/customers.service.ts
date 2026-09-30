@@ -13,12 +13,20 @@ const techOf = (j: { assignedTo?: { name: string } | null; assignedToName?: stri
 const isVisitOnly = (w: { customerProductId: string | null; serviceFrequency: unknown }) =>
   !!w.customerProductId && !w.serviceFrequency;
 
-const ALT_PHONES = { orderBy: { sortOrder: 'asc' as const }, select: { id: true, phone: true, label: true } };
+const ALT_PHONES = { orderBy: { sortOrder: 'asc' as const }, select: { id: true, phone: true, countryCode: true, label: true } };
 
 // Empty string from a form means "no card number", not a duplicate "" value.
 function normalizeCardNo<T extends { cardNo?: string | null }>(dto: T): T {
   if (dto.cardNo === undefined) return dto;
   return { ...dto, cardNo: dto.cardNo?.trim() || null };
+}
+
+// Country calling code: digits only, 1-4 of them; India when not given.
+export function cleanCountryCode(v: unknown): string {
+  if (v === undefined || v === null || v === '') return '91';
+  const s = String(v).trim();
+  if (!/^\+?[0-9]{1,4}$/.test(s)) throw new BadRequestException('Country code must be 1 to 4 digits');
+  return s.replace('+', '');
 }
 
 @Injectable()
@@ -32,6 +40,7 @@ export class CustomersService {
 
     const data = {
       ...normalizeCardNo(rest),
+      countryCode: cleanCountryCode(dto.countryCode),
       phone: dto.phone.trim(),
       ...(alts.length ? { altPhones: { create: alts } } : {}),
     };
@@ -55,14 +64,14 @@ export class CustomersService {
   // Alternate numbers: trimmed, blanks and repeats (and the main number) dropped.
   private cleanAltPhones(list: AltPhoneDto[] | undefined, mainPhone?: string) {
     const seen = new Set<string>(mainPhone ? [mainPhone.trim()] : []);
-    const out: Array<{ phone: string; label: string | null; sortOrder: number }> = [];
+    const out: Array<{ phone: string; countryCode: string; label: string | null; sortOrder: number }> = [];
     for (const a of list ?? []) {
       const phone = typeof a?.phone === 'string' ? a.phone.trim() : '';
       if (!phone || seen.has(phone)) continue;
       // Checked here too: the edit endpoint's body isn't a validated DTO.
       if (!/^[0-9+\-\s]{7,15}$/.test(phone)) throw new BadRequestException(`Invalid alternate phone number "${phone}"`);
       seen.add(phone);
-      out.push({ phone, label: typeof a.label === 'string' ? a.label.trim().slice(0, 30) || null : null, sortOrder: out.length });
+      out.push({ phone, countryCode: cleanCountryCode(a.countryCode), label: typeof a.label === 'string' ? a.label.trim().slice(0, 30) || null : null, sortOrder: out.length });
     }
     return out;
   }
@@ -136,6 +145,7 @@ export class CustomersService {
     const { altPhones, ...rest } = dto;
     const data = normalizeCardNo(rest);
     if (data.phone !== undefined) data.phone = data.phone.trim();
+    if (data.countryCode !== undefined) data.countryCode = cleanCountryCode(data.countryCode);
     const mainPhone = data.phone ?? customer.phone;
     const alts = altPhones !== undefined ? this.cleanAltPhones(altPhones, mainPhone) : null;
     await this.assertPhonesFree([...(data.phone && data.phone !== customer.phone ? [data.phone] : []), ...(alts ?? []).map((a) => a.phone)], id);

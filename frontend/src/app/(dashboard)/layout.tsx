@@ -196,6 +196,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }))
     .filter((section) => section.items.length > 0);
 
+  // Load every menu page's code in the background once the app is idle, so
+  // a tap opens the page at once — Next only preloads links on screen, and
+  // most of the menu is off screen on a phone.
+  const navHrefs = visibleSections.flatMap((s) => s.items.map((i) => i.href)).join('|');
+  useEffect(() => {
+    if (!navHrefs) return;
+    const run = () => navHrefs.split('|').forEach((href) => router.prefetch(href));
+    const w = window as any;
+    const id = w.requestIdleCallback ? w.requestIdleCallback(run, { timeout: 3000 }) : window.setTimeout(run, 1500);
+    return () => (w.cancelIdleCallback ? w.cancelIdleCallback(id) : window.clearTimeout(id));
+  }, [navHrefs, router]);
+
   const NavLinks = ({ onClick }: { onClick?: () => void }) => (
     <>
       {visibleSections.map((section, i) => (
