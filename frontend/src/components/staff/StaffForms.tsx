@@ -103,14 +103,21 @@ export function PaymentModal({ userId, name, suggested, onClose, onSaved }: { us
   );
 }
 
-// Salary and/or daily allowance for one staff member.
+// How one staff member is paid — any mix of monthly salary, daily allowance,
+// hourly rate, fixed ₹ per service visit and % of their service bills.
 export function PayProfileModal({ userId, name, profile, onClose, onSaved }: {
   userId: string; name: string;
-  profile: { monthlySalary: number | null; dailyAllowance: number | null; workingDays: number; startDate: string } | null;
+  profile: {
+    monthlySalary: number | null; dailyAllowance: number | null; hourlyRate?: number | null;
+    perVisitRate?: number | null; serviceBillPercent?: number | null; workingDays: number; startDate: string;
+  } | null;
   onClose: () => void; onSaved: () => void;
 }) {
   const [salary, setSalary] = useState(profile?.monthlySalary ? String(profile.monthlySalary) : '');
   const [allowance, setAllowance] = useState(profile?.dailyAllowance ? String(profile.dailyAllowance) : '');
+  const [hourly, setHourly] = useState(profile?.hourlyRate ? String(profile.hourlyRate) : '');
+  const [perVisit, setPerVisit] = useState(profile?.perVisitRate ? String(profile.perVisitRate) : '');
+  const [percent, setPercent] = useState(profile?.serviceBillPercent ? String(profile.serviceBillPercent) : '');
   const [workingDays, setWorkingDays] = useState(String(profile?.workingDays ?? 26));
   const [startDate, setStartDate] = useState(profile?.startDate ?? `${localDateString().slice(0, 7)}-01`);
   const [saving, setSaving] = useState(false);
@@ -121,6 +128,9 @@ export function PayProfileModal({ userId, name, profile, onClose, onSaved }: {
       await api.put(`/staff/${userId}/pay`, {
         monthlySalary: salary.trim() ? parseFloat(salary) : null,
         dailyAllowance: allowance.trim() ? parseFloat(allowance) : null,
+        hourlyRate: hourly.trim() ? parseFloat(hourly) : null,
+        perVisitRate: perVisit.trim() ? parseFloat(perVisit) : null,
+        serviceBillPercent: percent.trim() ? parseFloat(percent) : null,
         workingDays: Math.min(31, Math.max(1, parseInt(workingDays, 10) || 26)),
         startDate,
       });
@@ -133,10 +143,13 @@ export function PayProfileModal({ userId, name, profile, onClose, onSaved }: {
       <button onClick={save} disabled={saving} className="flex-1 rounded-lg bg-red-700 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50">{saving ? 'Saving…' : 'Save'}</button>
     </>}>
       {error && <p className="rounded bg-red-50 p-2 text-sm text-red-600">{error}</p>}
-      <p className="text-xs text-gray-500">Fill one or both. How absent days, half days and leave change pay is set under Pay rules (Pay &amp; balance tab).</p>
+      <p className="text-xs text-gray-500">Fill any that apply — they add up. How absent days, half days and leave change pay is set under Pay rules (Pay &amp; balance tab).</p>
       <div className="grid grid-cols-2 gap-3">
         <Label text="Monthly salary ₹"><input type="number" min={0} value={salary} onChange={(e) => setSalary(e.target.value)} className={inputCls} placeholder="—" /></Label>
         <Label text="Daily allowance ₹"><input type="number" min={0} value={allowance} onChange={(e) => setAllowance(e.target.value)} className={inputCls} placeholder="—" /></Label>
+        <Label text="Per hour ₹"><input type="number" min={0} value={hourly} onChange={(e) => setHourly(e.target.value)} className={inputCls} placeholder="—" aria-label="Per hour" /></Label>
+        <Label text="Per service visit ₹"><input type="number" min={0} value={perVisit} onChange={(e) => setPerVisit(e.target.value)} className={inputCls} placeholder="—" aria-label="Per service visit" /></Label>
+        <Label text="% of their service bills"><input type="number" min={0} max={100} step="0.5" value={percent} onChange={(e) => setPercent(e.target.value)} className={inputCls} placeholder="—" aria-label="Percent of service bills" /></Label>
         <Label text="Working days a month"><input type="number" min={1} max={31} value={workingDays} onChange={(e) => setWorkingDays(e.target.value)} className={inputCls} /></Label>
         <Label text="Pay from"><input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={inputCls} /></Label>
       </div>

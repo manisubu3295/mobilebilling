@@ -7,13 +7,19 @@ import { PayRules, rulesText } from './PayRules';
 
 export interface Statement {
   staff: { id: string; name: string; role: string; phone: string | null };
-  profile: { monthlySalary: number | null; dailyAllowance: number | null; workingDays: number; startDate: string } | null;
+  profile: {
+    monthlySalary: number | null; dailyAllowance: number | null; hourlyRate?: number | null;
+    perVisitRate?: number | null; serviceBillPercent?: number | null; workingDays: number; startDate: string;
+  } | null;
   month: string;
   rules?: PayRules;
-  attendance: Array<{ id: string; date: string; status: 'PRESENT' | 'HALF_DAY' | 'ABSENT' | 'LEAVE'; confirmed: boolean; note: string | null }>;
+  attendance: Array<{ id: string; date: string; status: 'PRESENT' | 'HALF_DAY' | 'ABSENT' | 'LEAVE'; hours?: number | null; confirmed: boolean; note: string | null }>;
   counts: { present: number; halfDay: number; absent: number; leave: number; pending: number; unmarked: number };
   salary: { monthly: number; perDay: number; eligibleDays: number; base: number; deduction: number; earned: number };
   allowance: { rate: number; days: number; earned: number };
+  hourly?: { rate: number; hours: number; earned: number };
+  perVisit?: { rate: number; visits: number; earned: number };
+  billShare?: { percent: number; bills: number; billsTotal: number; earned: number };
   expenses: Array<{ id: string; source: 'CLAIM' | 'VISIT'; date: string; amount: number; category: string; note: string | null; status: 'PENDING' | 'APPROVED' | 'REJECTED' }>;
   payments: Array<{ id: string; date: string; amount: number; kind: string; mode: string | null; note: string | null }>;
   totals: { opening: number; salary: number; allowance: number; expenses: number; earned: number; paid: number; closing: number };
@@ -102,6 +108,9 @@ export function StatementView({ st, onDeleteExpense, onDeletePayment }: {
                 </>
               )}
               {st.allowance.rate > 0 && <Row label={`Daily allowance ${money(st.allowance.rate)} × ${st.allowance.days} day(s)`} value={money(st.allowance.earned)} />}
+              {!!st.hourly?.rate && <Row label={`Hourly ${money(st.hourly.rate)} × ${st.hourly.hours} hour(s)`} value={money(st.hourly.earned)} />}
+              {!!st.perVisit?.rate && <Row label={`Service visits ${money(st.perVisit.rate)} × ${st.perVisit.visits}`} value={money(st.perVisit.earned)} />}
+              {!!st.billShare?.percent && <Row label={`${st.billShare.percent}% of ${st.billShare.bills} service bill(s) (${money(st.billShare.billsTotal)})`} value={money(st.billShare.earned)} />}
               <Row label="Expenses" value={money(t.expenses)} />
               <div className="flex justify-between border-t pt-1.5 font-semibold"><span>Earned this month</span><span>{money(t.earned)}</span></div>
               <Row label="Paid this month" value={'− ' + money(t.paid)} />
@@ -191,6 +200,9 @@ export function printStatement(st: Statement, storeName: string) {
       ...(st.salary.monthly ? [['Salary', `${money(st.salary.monthly)}/month, ${st.salary.eligibleDays} day(s)`, money(st.salary.base)] as [string, string, string]] : []),
       ...(st.salary.deduction ? [['Attendance cut', `${money(st.salary.perDay)} a day`, '− ' + money(st.salary.deduction)] as [string, string, string]] : []),
       ...(st.allowance.rate ? [['Daily allowance', `${money(st.allowance.rate)} × ${st.allowance.days}`, money(st.allowance.earned)] as [string, string, string]] : []),
+      ...(st.hourly?.rate ? [['Hourly', `${money(st.hourly.rate)} × ${st.hourly.hours} h`, money(st.hourly.earned)] as [string, string, string]] : []),
+      ...(st.perVisit?.rate ? [['Service visits', `${money(st.perVisit.rate)} × ${st.perVisit.visits}`, money(st.perVisit.earned)] as [string, string, string]] : []),
+      ...(st.billShare?.percent ? [['Service bills', `${st.billShare.percent}% of ${money(st.billShare.billsTotal)}`, money(st.billShare.earned)] as [string, string, string]] : []),
       ...st.expenses.filter((e) => e.status === 'APPROVED').map((e) => [`Expense · ${dshort(e.date)}`, `${CATEGORY[e.category] ?? e.category}${e.note ? ' · ' + e.note : ''}`, money(e.amount)] as [string, string, string]),
     ])}<tr class="tot"><td colspan="2">Earned this month</td><td class="n">${money(t.earned)}</td></tr></table>
     <h2>Paid</h2><table>${rows(st.payments.map((p) => [dshort(p.date), `${KIND[p.kind] ?? p.kind}${p.note ? ' · ' + p.note : ''}`, money(p.amount)] as [string, string, string]))}

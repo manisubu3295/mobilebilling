@@ -1027,6 +1027,11 @@ model StaffPayProfile {
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   monthlySalary  Decimal? @map("monthly_salary") @db.Decimal(10, 2)
   dailyAllowance Decimal? @map("daily_allowance") @db.Decimal(10, 2)
+  // Hourly pay: rate × the hours typed in the attendance register.
+  hourlyRate     Decimal? @map("hourly_rate") @db.Decimal(10, 2)
+  // Service pay: fixed ₹ per closed service visit and/or % of their service bills.
+  perVisitRate   Decimal? @map("per_visit_rate") @db.Decimal(10, 2)
+  serviceBillPercent Decimal? @map("service_bill_percent") @db.Decimal(5, 2)
   // Salary for one day = monthly salary ÷ working days.
   workingDays    Int      @default(26) @map("working_days")
   startDate      DateTime @map("start_date") @db.Date
@@ -1043,6 +1048,8 @@ model Attendance {
   user        User             @relation("AttendanceOf", fields: [userId], references: [id], onDelete: Cascade)
   date        DateTime         @db.Date
   status      AttendanceStatus
+  // Hours worked that day (for hourly pay), typed by the office.
+  hours       Decimal?         @db.Decimal(4, 2)
   note        String?
   // false = marked by the staff member themselves, waiting for an admin.
   confirmed   Boolean          @default(true)

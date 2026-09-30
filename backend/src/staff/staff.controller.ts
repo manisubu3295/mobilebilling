@@ -19,6 +19,9 @@ const thisMonth = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().s
 class PayProfileDto {
   @ValidateIf((o) => o.monthlySalary !== undefined && o.monthlySalary !== null) @IsNumber() @Min(0) monthlySalary?: number | null;
   @ValidateIf((o) => o.dailyAllowance !== undefined && o.dailyAllowance !== null) @IsNumber() @Min(0) dailyAllowance?: number | null;
+  @ValidateIf((o) => o.hourlyRate !== undefined && o.hourlyRate !== null) @IsNumber() @Min(0) hourlyRate?: number | null;
+  @ValidateIf((o) => o.perVisitRate !== undefined && o.perVisitRate !== null) @IsNumber() @Min(0) perVisitRate?: number | null;
+  @ValidateIf((o) => o.serviceBillPercent !== undefined && o.serviceBillPercent !== null) @IsNumber() @Min(0) @Max(100) serviceBillPercent?: number | null;
   @IsOptional() @IsInt() @Min(1) @Max(31) workingDays?: number;
   @IsOptional() @IsDateString() startDate?: string;
 }
@@ -34,6 +37,8 @@ class PayRulesDto implements Partial<PayRules> {
 class MarkEntryDto {
   @IsString() @IsNotEmpty() userId: string;
   @ValidateIf((o) => o.status !== null) @IsEnum(AttendanceStatus) status: AttendanceStatus | null;
+  // Hours worked (hourly pay); null clears.
+  @ValidateIf((o) => o.hours !== undefined && o.hours !== null) @IsNumber() @Min(0) @Max(24) hours?: number | null;
   @IsOptional() @IsString() @MaxLength(200) note?: string;
 }
 

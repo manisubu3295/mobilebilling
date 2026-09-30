@@ -10,7 +10,7 @@ import { PayRulesCard } from '@/components/staff/PayRules';
 import { useAuthStore } from '@/store/auth.store';
 
 type Status = 'PRESENT' | 'HALF_DAY' | 'ABSENT' | 'LEAVE';
-interface RegisterRow { userId: string; name: string; role: string; status: Status | null; confirmed: boolean | null; note: string | null; id: string | null }
+interface RegisterRow { userId: string; name: string; role: string; status: Status | null; hours: number | null; hourly: boolean; confirmed: boolean | null; note: string | null; id: string | null }
 interface SummaryRow {
   userId: string; name: string; role: string; pay: string | null;
   counts: { present: number; halfDay: number; absent: number; leave: number; pending: number };
@@ -60,6 +60,7 @@ function AttendanceRegister({ onChanged }: { onChanged: () => void }) {
   const [date, setDate] = useState(localDateString());
   const [rows, setRows] = useState<RegisterRow[] | null>(null);
   const [draft, setDraft] = useState<Record<string, Status | null>>({});
+  const [hours, setHours] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -68,16 +69,26 @@ function AttendanceRegister({ onChanged }: { onChanged: () => void }) {
     api.get('/staff/attendance', { params: { date } }).then(({ data }) => {
       setRows(data.staff);
       setDraft(Object.fromEntries(data.staff.map((r: RegisterRow) => [r.userId, r.status])));
+      setHours(Object.fromEntries(data.staff.map((r: RegisterRow) => [r.userId, r.hours ? String(r.hours) : ''])));
     }).catch(() => setRows([]));
   }, [date]);
   useEffect(() => { load(); setMessage(null); }, [load]);
 
-  const changed = (rows ?? []).filter((r) => draft[r.userId] !== r.status || (r.status && r.confirmed === false));
+  const hoursOf = (id: string) => (hours[id]?.trim() ? parseFloat(hours[id]) : null);
+  const changed = (rows ?? []).filter((r) => draft[r.userId] !== r.status || (r.status && r.confirmed === false) || (r.hourly && hoursOf(r.userId) !== r.hours));
   const save = async () => {
     setSaving(true);
     setMessage(null);
     try {
-      await api.put('/staff/attendance', { date, entries: changed.map((r) => ({ userId: r.userId, status: draft[r.userId] ?? null })) });
+      // Hours typed without a mark count as present.
+      await api.put('/staff/attendance', {
+        date,
+        entries: changed.map((r) => ({
+          userId: r.userId,
+          status: draft[r.userId] ?? (r.hourly && hoursOf(r.userId) ? 'PRESENT' : null),
+          ...(r.hourly ? { hours: hoursOf(r.userId) } : {}),
+        })),
+      });
       setMessage({ ok: true, text: 'Saved' });
       load();
       onChanged();
@@ -111,6 +122,19 @@ function AttendanceRegister({ onChanged }: { onChanged: () => void }) {
                   {r.status && r.confirmed === false && <span className="ml-1 text-amber-700">· marked self as {STATUS[r.status].label.toLowerCase()} — save to confirm</span>}
                 </p>
               </div>
+              {r.hourly && (
+                <label className="flex items-center gap-1 text-xs text-gray-500">
+                  <input
+                    type="number" min={0} max={24} step="0.5" inputMode="decimal"
+                    value={hours[r.userId] ?? ''}
+                    onChange={(e) => setHours((h) => ({ ...h, [r.userId]: e.target.value }))}
+                    aria-label={`Hours of ${r.name}`}
+                    placeholder="0"
+                    className="h-9 w-16 rounded-lg border px-2 text-sm text-gray-900"
+                  />
+                  hrs
+                </label>
+              )}
               <div className="flex gap-1" role="radiogroup" aria-label={`Attendance of ${r.name}`}>
                 {(Object.keys(STATUS) as Status[]).map((s) => (
                   <button

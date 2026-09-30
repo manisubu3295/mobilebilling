@@ -23,14 +23,29 @@ const nextMonth = (month: string) => {
   return ym(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)));
 };
 
-export interface PayProfileInput { monthlySalary?: number | null; dailyAllowance?: number | null; workingDays?: number; startDate?: string }
+export interface PayProfileInput {
+  monthlySalary?: number | null; dailyAllowance?: number | null; hourlyRate?: number | null;
+  perVisitRate?: number | null; serviceBillPercent?: number | null; workingDays?: number; startDate?: string;
+}
 
 interface Ledger {
-  attendance: Array<{ date: Date; status: AttendanceStatus; confirmed: boolean; note: string | null; id: string }>;
+  attendance: Array<{ date: Date; status: AttendanceStatus; hours: number | null; confirmed: boolean; note: string | null; id: string }>;
   expenses: Array<{ id: string; date: Date; amount: number; category: string; note: string | null; status: StaffExpenseStatus }>;
   visitExpenses: Array<{ id: string; date: Date; amount: number; note: string | null; customer: string; product: string }>;
   payments: Array<{ id: string; date: Date; amount: number; kind: StaffPaymentKind; mode: string | null; note: string | null }>;
+  // Service visits they closed, and their service bills (for service pay).
+  closedVisits: Array<{ date: Date }>;
+  serviceBills: Array<{ date: Date; amount: number }>;
 }
+
+type Profile = {
+  monthlySalary: unknown; dailyAllowance: unknown; hourlyRate: unknown; perVisitRate: unknown; serviceBillPercent: unknown;
+  workingDays: number; startDate: Date;
+};
+const num = (v: unknown) => (v == null ? 0 : Number(v));
+const opt = (v: unknown) => (v == null ? null : Number(v));
+// A moment as its calendar day in India.
+const istDay = (d: Date) => day(ymd(new Date(d.getTime() + 5.5 * 3600 * 1000)));
 
 // Staff attendance, pay (monthly salary and/or daily allowance), expenses
 // and payments given, and the running balance owed to each staff member.
@@ -75,6 +90,9 @@ export class StaffService {
     const data = {
       ...(dto.monthlySalary !== undefined ? { monthlySalary: dto.monthlySalary && dto.monthlySalary > 0 ? dto.monthlySalary : null } : {}),
       ...(dto.dailyAllowance !== undefined ? { dailyAllowance: dto.dailyAllowance && dto.dailyAllowance > 0 ? dto.dailyAllowance : null } : {}),
+      ...(dto.hourlyRate !== undefined ? { hourlyRate: dto.hourlyRate && dto.hourlyRate > 0 ? dto.hourlyRate : null } : {}),
+      ...(dto.perVisitRate !== undefined ? { perVisitRate: dto.perVisitRate && dto.perVisitRate > 0 ? dto.perVisitRate : null } : {}),
+      ...(dto.serviceBillPercent !== undefined ? { serviceBillPercent: dto.serviceBillPercent && dto.serviceBillPercent > 0 ? dto.serviceBillPercent : null } : {}),
       ...(dto.workingDays !== undefined ? { workingDays: dto.workingDays } : {}),
       ...(dto.startDate ? { startDate: day(dto.startDate) } : {}),
     };
@@ -97,13 +115,16 @@ export class StaffService {
       date,
       staff: staff.map((s) => {
         const m = marks.find((x) => x.userId === s.id);
-        return { userId: s.id, name: s.name, role: s.role, status: m?.status ?? null, confirmed: m?.confirmed ?? null, note: m?.note ?? null, id: m?.id ?? null };
+        return {
+          userId: s.id, name: s.name, role: s.role, status: m?.status ?? null, hours: opt(m?.hours), confirmed: m?.confirmed ?? null, note: m?.note ?? null, id: m?.id ?? null,
+          hourly: !!s.payProfile?.hourlyRate,
+        };
       }),
     };
   }
 
   // Admin marks (or clears, status null) several staff for one day.
-  async markMany(storeId: string, adminId: string, date: string, entries: Array<{ userId: string; status: AttendanceStatus | null; note?: string }>) {
+  async markMany(storeId: string, adminId: string, date: string, entries: Array<{ userId: string; status: AttendanceStatus | null; hours?: number | null; note?: string }>) {
     if (date > todayIst()) throw new BadRequestException('Attendance can\'t be marked for a future date');
     const ids = new Set((await this.staffList(storeId)).map((s) => s.id));
     for (const e of entries) if (!ids.has(e.userId)) throw new NotFoundException('Staff member not found');
@@ -114,10 +135,12 @@ export class StaffService {
           await tx.attendance.deleteMany({ where: { userId: e.userId, date: day(date) } });
           continue;
         }
+        // Hours only when given; null clears them.
+        const hours = e.hours === undefined ? {} : { hours: e.hours && e.hours > 0 ? e.hours : null };
         await tx.attendance.upsert({
           where,
-          create: { storeId, userId: e.userId, date: day(date), status: e.status, note: e.note?.trim() || null, confirmed: true, markedById: adminId },
-          update: { status: e.status, note: e.note?.trim() || null, confirmed: true, markedById: adminId },
+          create: { storeId, userId: e.userId, date: day(date), status: e.status, ...hours, note: e.note?.trim() || null, confirmed: true, markedById: adminId },
+          update: { status: e.status, ...hours, note: e.note?.trim() || null, confirmed: true, markedById: adminId },
         });
       }
     });
@@ -208,7 +231,7 @@ export class StaffService {
   // ── Statement ───────────────────────────────────────────────────────────
 
   private async ledger(storeId: string, userId: string, until: Date): Promise<Ledger> {
-    const [attendance, expenses, jobs, payments] = await Promise.all([
+    const [attendance, expenses, jobs, payments, closed, bills] = await Promise.all([
       this.prisma.attendance.findMany({ where: { storeId, userId, date: { lte: until } }, orderBy: { date: 'asc' } }),
       this.prisma.staffExpense.findMany({ where: { storeId, userId, date: { lte: until } }, orderBy: { date: 'asc' } }),
       // Expenses the technician entered on their closed service visits.
@@ -220,10 +243,18 @@ export class StaffService {
         },
       }),
       this.prisma.staffPayment.findMany({ where: { storeId, userId, date: { lte: until } }, orderBy: { date: 'asc' } }),
+      this.prisma.serviceJob.findMany({
+        where: { storeId, assignedToId: userId, status: ServiceJobStatus.COMPLETED },
+        select: { visitDate: true, closedAt: true },
+      }),
+      this.prisma.invoice.findMany({
+        where: { storeId, technicianId: userId, billType: 'SERVICE', status: { notIn: ['CANCELLED', 'RETURNED'] }, createdAt: { lt: new Date(until.getTime() + 864e5) } },
+        select: { createdAt: true, totalAmount: true },
+      }),
     ]);
     const endOfUntil = new Date(until.getTime() + 864e5 - 1);
     return {
-      attendance: attendance.map((a) => ({ id: a.id, date: a.date, status: a.status, confirmed: a.confirmed, note: a.note })),
+      attendance: attendance.map((a) => ({ id: a.id, date: a.date, status: a.status, hours: opt(a.hours), confirmed: a.confirmed, note: a.note })),
       expenses: expenses.map((e) => ({ id: e.id, date: e.date, amount: Number(e.amount), category: e.category, note: e.note, status: e.status })),
       visitExpenses: jobs
         .map((j) => ({
@@ -232,11 +263,13 @@ export class StaffService {
         }))
         .filter((v) => v.date <= endOfUntil),
       payments: payments.map((p) => ({ id: p.id, date: p.date, amount: Number(p.amount), kind: p.kind, mode: p.mode, note: p.note })),
+      closedVisits: closed.filter((j) => j.visitDate ?? j.closedAt).map((j) => ({ date: istDay((j.visitDate ?? j.closedAt)!) })).filter((v) => v.date <= until),
+      serviceBills: bills.map((b) => ({ date: istDay(b.createdAt), amount: Number(b.totalAmount) })).filter((b) => b.date <= until),
     };
   }
 
   // One month's figures, following the shop's pay rules.
-  private monthFigures(month: string, led: Ledger, profile: { monthlySalary: unknown; dailyAllowance: unknown; workingDays: number; startDate: Date } | null, rules: PayRules) {
+  private monthFigures(month: string, led: Ledger, profile: Profile | null, rules: PayRules) {
     const { start, end, days } = monthBounds(month);
     const inMonth = <T extends { date: Date }>(list: T[]) => list.filter((x) => x.date >= start && x.date <= end);
     const today = day(todayIst());
@@ -266,6 +299,21 @@ export class StaffService {
     const allowanceDays = present + (rules.halfDayAllowance ? 0.5 * half : 0);
     const allowance = rate * allowanceDays;
 
+    // Hourly: rate × hours typed for the days counted.
+    const hourlyRate = num(profile?.hourlyRate);
+    const hours = counted.reduce((s, a) => s + (a.hours ?? 0), 0);
+    const hourly = hourlyRate * hours;
+    // Service pay: per closed visit and/or a share of their service bills,
+    // from the day pay starts.
+    const fromPay = <T extends { date: Date }>(list: T[]) => inMonth(list).filter((x) => !payFrom || x.date >= payFrom);
+    const visitRate = num(profile?.perVisitRate);
+    const visitCount = profile ? fromPay(led.closedVisits).length : 0;
+    const percent = num(profile?.serviceBillPercent);
+    const billsInMonth = profile ? fromPay(led.serviceBills) : [];
+    const billsTotal = billsInMonth.reduce((s, b) => s + b.amount, 0);
+    const perVisit = visitRate * visitCount;
+    const billShare = (billsTotal * percent) / 100;
+
     const expenses = inMonth(led.expenses);
     const approved = expenses.filter((e) => e.status === StaffExpenseStatus.APPROVED);
     const visits = inMonth(led.visitExpenses);
@@ -273,13 +321,16 @@ export class StaffService {
     const payments = inMonth(led.payments);
     const paid = payments.reduce((s, p) => s + p.amount, 0);
     const salary = Math.max(0, salaryBase - deduction);
-    const earned = salary + allowance + expenseTotal;
+    const earned = salary + allowance + hourly + perVisit + billShare + expenseTotal;
 
     return {
       month, days, att, expenses, visits, payments,
       counts: { present, halfDay: half, absent, leave, pending: att.filter((a) => !a.confirmed).length, unmarked: days - att.length },
       salary: { monthly, perDay: round2(perDay), eligibleDays, base: round2(salaryBase), deduction: round2(deduction), earned: round2(salary) },
       allowance: { rate, days: allowanceDays, earned: round2(allowance) },
+      hourly: { rate: hourlyRate, hours: round2(hours), earned: round2(hourly) },
+      perVisit: { rate: visitRate, visits: visitCount, earned: round2(perVisit) },
+      billShare: { percent, bills: billsInMonth.length, billsTotal: round2(billsTotal), earned: round2(billShare) },
       expenseTotal: round2(expenseTotal), paid: round2(paid), earned: round2(earned), net: round2(earned - paid),
     };
   }
@@ -308,14 +359,18 @@ export class StaffService {
       profile: profile && {
         monthlySalary: profile.monthlySalary == null ? null : Number(profile.monthlySalary),
         dailyAllowance: profile.dailyAllowance == null ? null : Number(profile.dailyAllowance),
+        hourlyRate: opt(profile.hourlyRate), perVisitRate: opt(profile.perVisitRate), serviceBillPercent: opt(profile.serviceBillPercent),
         workingDays: profile.workingDays, startDate: ymd(profile.startDate),
       },
       month,
       rules,
-      attendance: f.att.map((a) => ({ id: a.id, date: ymd(a.date), status: a.status, confirmed: a.confirmed, note: a.note })),
+      attendance: f.att.map((a) => ({ id: a.id, date: ymd(a.date), status: a.status, hours: a.hours, confirmed: a.confirmed, note: a.note })),
       counts: f.counts,
       salary: f.salary,
       allowance: f.allowance,
+      hourly: f.hourly,
+      perVisit: f.perVisit,
+      billShare: f.billShare,
       expenses: [
         ...f.expenses.map((e) => ({ id: e.id, source: 'CLAIM' as const, date: ymd(e.date), amount: e.amount, category: e.category, note: e.note, status: e.status })),
         ...f.visits.map((v) => ({ id: v.id, source: 'VISIT' as const, date: ymd(v.date), amount: v.amount, category: 'VISIT', note: [v.product, v.customer, v.note].filter(Boolean).join(' · '), status: 'APPROVED' as const })),
@@ -323,7 +378,8 @@ export class StaffService {
       payments: f.payments.map((p) => ({ id: p.id, date: ymd(p.date), amount: p.amount, kind: p.kind, mode: p.mode, note: p.note })),
       totals: {
         opening: round2(opening),
-        salary: f.salary.earned, allowance: f.allowance.earned, expenses: f.expenseTotal,
+        salary: f.salary.earned, allowance: f.allowance.earned, hourly: f.hourly.earned,
+        service: round2(f.perVisit.earned + f.billShare.earned), expenses: f.expenseTotal,
         earned: f.earned, paid: f.paid,
         closing: round2(opening + f.net),
       },
@@ -338,7 +394,13 @@ export class StaffService {
       const st = await this.statement(storeId, s.id, month, rules);
       rows.push({
         userId: s.id, name: s.name, role: s.role,
-        pay: st.profile ? [st.profile.monthlySalary ? `₹${st.profile.monthlySalary}/month` : null, st.profile.dailyAllowance ? `₹${st.profile.dailyAllowance}/day` : null].filter(Boolean).join(' + ') || null : null,
+        pay: st.profile ? [
+          st.profile.monthlySalary ? `₹${st.profile.monthlySalary}/month` : null,
+          st.profile.dailyAllowance ? `₹${st.profile.dailyAllowance}/day` : null,
+          st.profile.hourlyRate ? `₹${st.profile.hourlyRate}/hour` : null,
+          st.profile.perVisitRate ? `₹${st.profile.perVisitRate}/visit` : null,
+          st.profile.serviceBillPercent ? `${st.profile.serviceBillPercent}% of service bills` : null,
+        ].filter(Boolean).join(' + ') || null : null,
         counts: st.counts, ...st.totals,
       });
     }

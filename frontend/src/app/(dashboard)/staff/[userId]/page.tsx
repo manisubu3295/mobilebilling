@@ -52,7 +52,13 @@ function Inner() {
             <h1 className="text-xl font-bold text-gray-900">{st.staff.name}</h1>
             <p className="text-sm text-gray-500">
               {st.profile
-                ? [st.profile.monthlySalary && `Salary ₹${st.profile.monthlySalary.toLocaleString('en-IN')}/month`, st.profile.dailyAllowance && `Allowance ₹${st.profile.dailyAllowance}/day`].filter(Boolean).join(' + ') || 'No pay amounts set'
+                ? [
+                    st.profile.monthlySalary && `Salary ₹${st.profile.monthlySalary.toLocaleString('en-IN')}/month`,
+                    st.profile.dailyAllowance && `Allowance ₹${st.profile.dailyAllowance}/day`,
+                    st.profile.hourlyRate && `₹${st.profile.hourlyRate}/hour`,
+                    st.profile.perVisitRate && `₹${st.profile.perVisitRate}/service visit`,
+                    st.profile.serviceBillPercent && `${st.profile.serviceBillPercent}% of service bills`,
+                  ].filter(Boolean).join(' + ') || 'No pay amounts set'
                 : 'Pay not set yet'}
             </p>
           </div>
