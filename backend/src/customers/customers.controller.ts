@@ -38,8 +38,12 @@ export class CustomersController {
   }
 
   @Get()
-  findAll(@Query('search') search?: string, @Query('includeInactive') includeInactive?: string) {
-    return this.customersService.findAll(search, includeInactive === 'true');
+  findAll(
+    @Query('search') search?: string,
+    @Query('includeInactive') includeInactive?: string,
+    @Query('withProducts') withProducts?: string,
+  ) {
+    return this.customersService.findAll(search, includeInactive === 'true', withProducts === 'true');
   }
 
   @Get('next-card-no')

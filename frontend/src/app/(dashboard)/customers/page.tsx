@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { Search, Users, Plus, Phone, ChevronRight, X, Pencil, UserCheck, UserX } from 'lucide-react';
+import { Search, Users, Plus, Phone, ChevronRight, X, Pencil, UserCheck, UserX, Package } from 'lucide-react';
 import api from '@/lib/api';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { CustomerFormModal } from '@/components/customers/CustomerFormModal';
@@ -21,6 +21,7 @@ interface Customer {
   createdAt: string;
   countryCode?: string;
   altPhones?: Array<{ phone: string; countryCode?: string; label: string | null }>;
+  products?: string[];
   invoices?: { id: string; invoiceNumber: string; totalAmount: string; status: string; createdAt: string }[];
 }
 
@@ -31,6 +32,16 @@ const STATUS_STYLE: Record<string, string> = {
   RETURNED: 'bg-purple-100 text-purple-700',
   DRAFT: 'bg-gray-100 text-gray-600',
 };
+
+// What the customer bought, newest first: the first two, then "+N more".
+function ProductList({ names }: { names: string[] }) {
+  return (
+    <span title={names.join(', ')}>
+      {names.slice(0, 2).join(', ')}
+      {names.length > 2 && <span className="text-gray-400"> +{names.length - 2} more</span>}
+    </span>
+  );
+}
 
 export default function CustomersPage() {
   return (
@@ -54,7 +65,7 @@ function CustomersInner() {
   const load = useCallback(async (q = '') => {
     setLoading(true);
     try {
-      const { data } = await api.get('/customers', { params: { search: q || undefined, includeInactive: true } });
+      const { data } = await api.get('/customers', { params: { search: q || undefined, includeInactive: true, withProducts: true } });
       setCustomers(data);
     } finally {
       setLoading(false);
@@ -106,7 +117,7 @@ function CustomersInner() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name, phone, email or card no…"
+            placeholder="Search by name, phone, card no or product…"
             className="w-full pl-9 pr-4 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
           />
         </div>
@@ -141,6 +152,11 @@ function CustomersInner() {
                         {!!c.altPhones?.length && (
                           <p className="text-xs text-gray-400">Also: {c.altPhones.map((p) => (p.label ? `${p.phone} (${p.label})` : p.phone)).join(', ')}</p>
                         )}
+                        {!!c.products?.length && (
+                          <p className="text-xs text-gray-600 mt-1 flex items-start gap-1">
+                            <Package className="h-3.5 w-3.5 mt-px shrink-0 text-gray-400" /> <ProductList names={c.products} />
+                          </p>
+                        )}
                       </div>
                       <ChevronRight className="h-5 w-5 text-gray-300 shrink-0" />
                     </div>
@@ -167,7 +183,7 @@ function CustomersInner() {
                     <th className="text-left px-4 py-3 font-medium text-gray-600">Card No</th>
                     <th className="text-left px-4 py-3 font-medium text-gray-600">Name</th>
                     <th className="text-left px-4 py-3 font-medium text-gray-600">Phone</th>
-                    <th className="text-left px-4 py-3 font-medium text-gray-600">Email</th>
+                    <th className="text-left px-4 py-3 font-medium text-gray-600">Products</th>
                     <th className="text-left px-4 py-3 font-medium text-gray-600">Status</th>
                     <th className="px-4 py-3 w-24"></th>
                   </tr>
@@ -183,7 +199,9 @@ function CustomersInner() {
                           <span key={p.phone} className="block text-xs text-gray-400">{p.phone}{p.label ? ` (${p.label})` : ''}</span>
                         ))}
                       </td>
-                      <td className="px-4 py-3 text-gray-500 cursor-pointer" onClick={() => handleView(c.id)}>{c.email || '—'}</td>
+                      <td className="px-4 py-3 text-gray-600 cursor-pointer" onClick={() => handleView(c.id)}>
+                        {c.products?.length ? <ProductList names={c.products} /> : <span className="text-gray-400">—</span>}
+                      </td>
                       <td className="px-4 py-3">
                         <span className={`flex items-center gap-1 text-xs font-medium ${c.isActive ? 'text-green-600' : 'text-red-500'}`}>
                           {c.isActive ? <><UserCheck className="h-3.5 w-3.5" /> Active</> : <><UserX className="h-3.5 w-3.5" /> Inactive</>}

@@ -13,7 +13,10 @@ const techOf = (j: { assignedTo?: { name: string } | null; assignedToName?: stri
 const isVisitOnly = (w: { customerProductId: string | null; serviceFrequency: unknown }) =>
   !!w.customerProductId && !w.serviceFrequency;
 
-const ALT_PHONES = { orderBy: { sortOrder: 'asc' as const }, select: { id: true, phone: true, countryCode: true, label: true } };
+// Bills that count as the customer having bought the items on them.
+const BOUGHT_ON = { billType: 'SALES' as const, status: { in: ['PAID' as const, 'PARTIALLY_PAID' as const] } };
+
+const ALT_PHONES ={ orderBy: { sortOrder: 'asc' as const }, select: { id: true, phone: true, countryCode: true, label: true } };
 
 // Empty string from a form means "no card number", not a duplicate "" value.
 function normalizeCardNo<T extends { cardNo?: string | null }>(dto: T): T {
@@ -108,19 +111,60 @@ export class CustomersService {
     return { cardNo: await nextCardNo(this.prisma as unknown as PrismaClient, storeId) };
   }
 
-  async findAll(search?: string, includeInactive?: boolean) {
+  // withProducts: the customer list also shows (and searches) what each
+  // customer bought — kept off for the billing customer search.
+  async findAll(search?: string, includeInactive?: boolean, withProducts?: boolean) {
     const where: any = {};
     if (!includeInactive) where.isActive = true;
     if (search) {
+      const productName = { name: { contains: search, mode: 'insensitive' } };
       where.OR = [
         { name: { contains: search, mode: 'insensitive' } },
         { phone: { contains: search } },
         { altPhones: { some: { phone: { contains: search } } } },
         { email: { contains: search, mode: 'insensitive' } },
         { cardNo: { equals: search.trim() } },
+        ...(withProducts
+          ? [
+              { customerProducts: { some: { product: productName } } },
+              { invoices: { some: { ...BOUGHT_ON, items: { some: { sku: { product: { ...productName, type: 'PHYSICAL' } } } } } } },
+            ]
+          : []),
       ];
     }
-    return this.prisma.customer.findMany({ where, orderBy: { name: 'asc' }, take: 20, include: { altPhones: ALT_PHONES } });
+    const customers = await this.prisma.customer.findMany({ where, orderBy: { name: 'asc' }, take: 20, include: { altPhones: ALT_PHONES } });
+    if (!withProducts || !customers.length) return customers;
+
+    const ids = customers.map((c) => c.id);
+    const [billed, tagged] = await Promise.all([
+      this.prisma.invoiceItem.findMany({
+        where: { invoice: { customerId: { in: ids }, ...BOUGHT_ON }, sku: { product: { type: 'PHYSICAL' } } },
+        select: {
+          quantity: true,
+          returnedQty: true,
+          invoice: { select: { customerId: true, createdAt: true } },
+          sku: { select: { product: { select: { name: true } } } },
+        },
+      }),
+      this.prisma.customerProduct.findMany({
+        where: { customerId: { in: ids } },
+        select: { customerId: true, purchaseDate: true, product: { select: { name: true } } },
+      }),
+    ]);
+    // Newest purchase first, each product once; fully returned lines dropped.
+    const bought = [
+      ...billed
+        .filter((i) => i.returnedQty.lessThan(i.quantity))
+        .map((i) => ({ customerId: i.invoice.customerId!, at: i.invoice.createdAt, name: i.sku.product.name })),
+      ...tagged.map((t) => ({ customerId: t.customerId, at: t.purchaseDate, name: t.product.name })),
+    ].sort((a, b) => b.at.getTime() - a.at.getTime());
+    const products = new Map<string, string[]>();
+    for (const p of bought) {
+      const list = products.get(p.customerId) ?? [];
+      if (!list.includes(p.name)) list.push(p.name);
+      products.set(p.customerId, list);
+    }
+    return customers.map((c) => ({ ...c, products: products.get(c.id) ?? [] }));
   }
 
   async findOne(id: string) {
