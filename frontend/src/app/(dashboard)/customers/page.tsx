@@ -25,6 +25,8 @@ interface Customer {
   invoices?: { id: string; invoiceNumber: string; totalAmount: string; status: string; createdAt: string }[];
 }
 
+const PAGE = 50;
+
 const STATUS_STYLE: Record<string, string> = {
   PAID: 'bg-green-100 text-green-700',
   PARTIALLY_PAID: 'bg-amber-100 text-amber-700',
@@ -61,18 +63,41 @@ function CustomersInner() {
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
+  const [total, setTotal] = useState(0);
+  const [sort, setSort] = useState<'card' | 'name'>('card');
+  const [loadingMore, setLoadingMore] = useState(false);
 
-  const load = useCallback(async (q = '') => {
+  // One page of the full list (sorted on the server). A reload keeps however
+  // many rows were already showing, so saving doesn't jump back to the top.
+  const fetchPage = useCallback(
+    (q: string, offset: number, limit: number) =>
+      api.get('/customers', {
+        params: { search: q || undefined, includeInactive: true, withProducts: true, paged: true, sort, offset, limit },
+      }).then(({ data }) => data as { items: Customer[]; total: number }),
+    [sort],
+  );
+
+  const load = useCallback(async (q = '', keep = 0) => {
     setLoading(true);
     try {
-      const { data } = await api.get('/customers', { params: { search: q || undefined, includeInactive: true, withProducts: true } });
-      setCustomers(data);
+      const data = await fetchPage(q, 0, Math.max(PAGE, keep));
+      setCustomers(data.items);
+      setTotal(data.total);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchPage]);
 
-  useEffect(() => { load(); }, [load]);
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const data = await fetchPage(search, customers.length, PAGE);
+      setCustomers((prev) => [...prev, ...data.items.filter((c) => !prev.some((p) => p.id === c.id))]);
+      setTotal(data.total);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     const t = setTimeout(() => load(search), 300);
@@ -90,7 +115,7 @@ function CustomersInner() {
 
   const handleToggle = async (id: string) => {
     await api.patch(`/customers/${id}/toggle`);
-    load(search);
+    load(search, customers.length);
     if (selected?.id === id) setSelected((s) => (s ? { ...s, isActive: !s.isActive } : s));
   };
 
@@ -99,7 +124,7 @@ function CustomersInner() {
       <div className="bg-white border-b px-4 sm:px-6 py-4 flex items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-gray-900">Customers</h1>
-          <p className="text-sm text-gray-500 mt-0.5">{customers.length} records</p>
+          <p className="text-sm text-gray-500 mt-0.5">{total} records</p>
         </div>
         <button aria-label="Add Customer"
           onClick={() => setShowAdd(true)}
@@ -110,8 +135,8 @@ function CustomersInner() {
       </div>
 
       {/* Search */}
-      <div className="px-4 sm:px-6 py-3 bg-white border-b">
-        <div className="relative max-w-md">
+      <div className="px-4 sm:px-6 py-3 bg-white border-b flex items-center gap-2">
+        <div className="relative max-w-md flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
           <input
             type="text"
@@ -121,6 +146,15 @@ function CustomersInner() {
             className="w-full pl-9 pr-4 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
           />
         </div>
+        <select
+          value={sort}
+          onChange={(e) => setSort(e.target.value as 'card' | 'name')}
+          aria-label="Sort customers"
+          className="shrink-0 rounded-lg border bg-white px-2 py-2 text-sm"
+        >
+          <option value="card">Card no</option>
+          <option value="name">Name</option>
+        </select>
       </div>
 
       <div className="flex-1 overflow-auto p-4 sm:p-6">
@@ -223,11 +257,24 @@ function CustomersInner() {
                 </tbody>
               </table>
             </div>
+
+            {customers.length < total && (
+              <div className="mt-4 flex flex-col items-center gap-1">
+                <button
+                  onClick={loadMore}
+                  disabled={loadingMore}
+                  className="rounded-lg border bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                >
+                  {loadingMore ? 'Loading…' : 'Load more'}
+                </button>
+                <span className="text-xs text-gray-400">Showing {customers.length} of {total}</span>
+              </div>
+            )}
           </>
         )}
       </div>
 
-      {showAdd && <CustomerFormModal onClose={() => setShowAdd(false)} onSave={() => { setShowAdd(false); load(search); }} />}
+      {showAdd && <CustomerFormModal onClose={() => setShowAdd(false)} onSave={() => { setShowAdd(false); load(search, customers.length + 1); }} />}
       {editing && (
         <CustomerFormModal
           customer={editing}
@@ -235,7 +282,7 @@ function CustomersInner() {
           onSave={() => {
             setEditing(null);
             if (editParam) router.push(`/customers/${editParam}`);
-            else load(search);
+            else load(search, customers.length);
           }}
         />
       )}

@@ -42,8 +42,21 @@ export class CustomersController {
     @Query('search') search?: string,
     @Query('includeInactive') includeInactive?: string,
     @Query('withProducts') withProducts?: string,
+    @Query('paged') paged?: string,
+    @Query('sort') sort?: string,
+    @Query('offset') offset?: string,
+    @Query('limit') limit?: string,
   ) {
-    return this.customersService.findAll(search, includeInactive === 'true', withProducts === 'true');
+    // paged=true → { items, total } (Customers page); otherwise the quick
+    // 20-row search used by billing.
+    const list = paged === 'true'
+      ? {
+          sort: (sort === 'name' ? 'name' : 'card') as 'card' | 'name',
+          offset: Math.max(0, parseInt(offset ?? '0', 10) || 0),
+          limit: Math.min(500, Math.max(1, parseInt(limit ?? '50', 10) || 50)),
+        }
+      : undefined;
+    return this.customersService.findAll(search, includeInactive === 'true', withProducts === 'true', list);
   }
 
   @Get('next-card-no')

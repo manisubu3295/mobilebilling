@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { Plus, AlertTriangle, Package, Search, ChevronDown, ChevronRight, Tag, QrCode, Printer, ArrowUpDown, Pencil, Power, History, PackagePlus } from 'lucide-react';
+import { Plus, AlertTriangle, Package, Search, ChevronDown, ChevronRight, Tag, QrCode, Printer, ArrowUpDown, Pencil, Power, History, PackagePlus, FolderTree } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { QRCodeSVG } from 'qrcode.react';
 import QRCode from 'qrcode';
@@ -13,6 +13,7 @@ import { StockAdjustModal } from '@/components/inventory/StockAdjustModal';
 import { PurchasesPanel } from '@/components/inventory/PurchasesPanel';
 import { SuppliersPanel } from '@/components/inventory/SuppliersPanel';
 import { DeleteConfirmModal } from '@/components/common/DeleteConfirmModal';
+import { CategoriesModal } from '@/components/inventory/CategoriesModal';
 import { useAuthStore } from '@/store/auth.store';
 import { unitAllowsDecimal } from '@/lib/units';
 
@@ -85,6 +86,7 @@ export default function InventoryPage() {
   const [showAddStock, setShowAddStock] = useState<SelectedSku | null>(null);
   const [showQrLabel, setShowQrLabel] = useState<QrLabelData | null>(null);
   const [showExportImport, setShowExportImport] = useState(false);
+  const [showCategories, setShowCategories] = useState(false);
   const [activeTab, setActiveTab] = useState<'products' | 'alerts' | 'purchases' | 'suppliers'>('products');
   const { user } = useAuthStore();
   const router = useRouter();
@@ -143,6 +145,15 @@ export default function InventoryPage() {
             >
               <PackagePlus className="h-4 w-4" />
               <span className="hidden sm:inline">Stock In</span>
+            </button>
+          )}
+          {isAdmin && (
+            <button aria-label="Categories"
+              onClick={() => setShowCategories(true)}
+              className="flex items-center gap-2 px-3 py-2 border border-gray-300 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-50"
+            >
+              <FolderTree className="h-4 w-4" />
+              <span className="hidden sm:inline">Categories</span>
             </button>
           )}
           <button aria-label="Export / Import"
@@ -453,6 +464,7 @@ export default function InventoryPage() {
           onImportDone={() => { setShowExportImport(false); load(); }}
         />
       )}
+      {showCategories && <CategoriesModal onClose={() => setShowCategories(false)} onChanged={load} />}
     </div>
   );
 }

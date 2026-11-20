@@ -19,6 +19,24 @@ const BOUGHT_ON = { billType: 'SALES' as const, status: { in: ['PAID' as const, 
 const ALT_PHONES ={ orderBy: { sortOrder: 'asc' as const }, select: { id: true, phone: true, countryCode: true, label: true } };
 
 // Empty string from a form means "no card number", not a duplicate "" value.
+// Customers page order: numeric card numbers ascending (1, 2, … 10), then
+// other card numbers, then customers with none; ties by name.
+type Sortable = { name: string; cardNo: string | null };
+const byName = (a: Sortable, b: Sortable) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+function byCardNo(a: Sortable, b: Sortable): number {
+  const rank = (c: string | null) => (c == null || c === '' ? 2 : /^\d+$/.test(c) ? 0 : 1);
+  const ra = rank(a.cardNo), rb = rank(b.cardNo);
+  if (ra !== rb) return ra - rb;
+  if (ra === 0) {
+    const d = Number(a.cardNo) - Number(b.cardNo);
+    if (d !== 0) return d;
+  } else if (ra === 1) {
+    const d = a.cardNo!.localeCompare(b.cardNo!, undefined, { numeric: true, sensitivity: 'base' });
+    if (d !== 0) return d;
+  }
+  return byName(a, b);
+}
+
 function normalizeCardNo<T extends { cardNo?: string | null }>(dto: T): T {
   if (dto.cardNo === undefined) return dto;
   return { ...dto, cardNo: dto.cardNo?.trim() || null };
@@ -113,7 +131,15 @@ export class CustomersService {
 
   // withProducts: the customer list also shows (and searches) what each
   // customer bought — kept off for the billing customer search.
-  async findAll(search?: string, includeInactive?: boolean, withProducts?: boolean) {
+  // list: the Customers page — every match, a page at a time, sorted by card
+  // number (or name); returns { items, total }. Without it (billing customer
+  // search) only the first 20 by name come back, as a plain array.
+  async findAll(
+    search?: string,
+    includeInactive?: boolean,
+    withProducts?: boolean,
+    list?: { sort: 'card' | 'name'; offset: number; limit: number },
+  ) {
     const where: any = {};
     if (!includeInactive) where.isActive = true;
     if (search) {
@@ -132,9 +158,22 @@ export class CustomersService {
           : []),
       ];
     }
+    if (list) {
+      const all = await this.prisma.customer.findMany({ where, select: { id: true, name: true, cardNo: true } });
+      all.sort(list.sort === 'name' ? byName : byCardNo);
+      const pageIds = all.slice(list.offset, list.offset + list.limit).map((c) => c.id);
+      const rows = await this.prisma.customer.findMany({ where: { id: { in: pageIds } }, include: { altPhones: ALT_PHONES } });
+      const pos = new Map(pageIds.map((id, i) => [id, i]));
+      rows.sort((a, b) => pos.get(a.id)! - pos.get(b.id)!);
+      return { items: withProducts ? await this.withBoughtProducts(rows) : rows, total: all.length };
+    }
     const customers = await this.prisma.customer.findMany({ where, orderBy: { name: 'asc' }, take: 20, include: { altPhones: ALT_PHONES } });
-    if (!withProducts || !customers.length) return customers;
+    return withProducts ? this.withBoughtProducts(customers) : customers;
+  }
 
+  // Adds `products`: what each customer bought (billed or tagged), newest first.
+  private async withBoughtProducts<T extends { id: string }>(customers: T[]): Promise<Array<T & { products: string[] }>> {
+    if (!customers.length) return [];
     const ids = customers.map((c) => c.id);
     const [billed, tagged] = await Promise.all([
       this.prisma.invoiceItem.findMany({

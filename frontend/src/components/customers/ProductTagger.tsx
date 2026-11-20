@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ChevronDown, Plus, Search, Trash2 } from 'lucide-react';
 import api from '@/lib/api';
 import { localDateString } from '@/lib/local-date';
 import { useAuthStore } from '@/store/auth.store';
@@ -65,34 +65,112 @@ export function useCanTagProducts() {
   return ['SUPER_ADMIN', 'STORE_MANAGER'].includes(user?.role ?? '');
 }
 
-interface CatalogProduct { id: string; name: string; brand: string | null }
+interface CatalogProduct { id: string; name: string; brand: string | null; isService: boolean }
 
-let catalog: Promise<CatalogProduct[]> | null = null;
+// Fetched fresh whenever a picker mounts or opens, so a product just added in
+// Inventory shows straight away. Only a request still in flight is shared
+// (rows that mount together); nothing is kept once it lands.
+let inFlight: Promise<CatalogProduct[]> | null = null;
 export function loadCatalogProducts(): Promise<CatalogProduct[]> {
-  if (!catalog) {
-    catalog = api.get('/inventory/products')
-      .then(({ data }) => data
-        .filter((p: any) => p.isActive !== false)
-        .map((p: any) => ({ id: p.id, name: p.name, brand: p.brand }))
-        .sort((a: CatalogProduct, b: CatalogProduct) => a.name.localeCompare(b.name)))
-      .catch(() => { catalog = null; return []; });
+  if (!inFlight) {
+    inFlight = api.get('/inventory/products')
+      .then(({ data }) => (data as any[])
+        .filter((p) => p.isActive !== false)
+        .map((p) => ({ id: p.id, name: p.name, brand: p.brand, isService: p.type === 'SERVICE' }))
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })))
+      .catch(() => [] as CatalogProduct[])
+      .finally(() => { inFlight = null; });
   }
-  return catalog;
+  return inFlight;
 }
 
+const label = (p: CatalogProduct) => `${p.name}${p.brand ? ` — ${p.brand}` : ''}`;
+
+// Search-as-you-type product picker. Machines and spares are listed; items
+// set up as "Service or Fee" only appear (in their own group) when searched
+// for, since a customer doesn't own a service.
 export function ProductSelect({ value, onChange, disabled }: { value: string; onChange: (id: string) => void; disabled?: boolean }) {
   const [products, setProducts] = useState<CatalogProduct[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const boxRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => { loadCatalogProducts().then(setProducts); }, []);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | TouchEvent) => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('touchstart', close);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('touchstart', close); };
+  }, [open]);
+
+  const selected = products?.find((p) => p.id === value);
+  const q = query.trim().toLowerCase();
+  const matches = (products ?? []).filter((p) => !q || label(p).toLowerCase().includes(q));
+  const goods = matches.filter((p) => !p.isService);
+  const services = q ? matches.filter((p) => p.isService) : [];
+
+  const pick = (id: string) => { onChange(id); setOpen(false); setQuery(''); };
+  const option = (p: CatalogProduct) => (
+    <li key={p.id}>
+      <button
+        type="button"
+        onClick={() => pick(p.id)}
+        className={`block w-full px-3 py-2 text-left text-sm hover:bg-red-50 ${p.id === value ? 'bg-red-50 font-medium text-red-800' : 'text-gray-800'}`}
+      >
+        {label(p)}
+      </button>
+    </li>
+  );
+
   return (
-    <select
-      value={value}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.value)}
-      className="w-full rounded-lg border bg-white px-3 py-2 text-sm disabled:bg-gray-50"
-    >
-      <option value="">{products === null ? 'Loading products…' : 'Select product…'}</option>
-      {(products ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}{p.brand ? ` — ${p.brand}` : ''}</option>)}
-    </select>
+    <div ref={boxRef}>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => { setOpen((o) => !o); loadCatalogProducts().then(setProducts); }}
+        className="flex w-full items-center justify-between gap-2 rounded-lg border bg-white px-3 py-2 text-left text-sm disabled:bg-gray-50"
+      >
+        <span className={selected ? 'text-gray-900' : 'text-gray-500'}>
+          {selected ? label(selected) : products === null ? 'Loading products…' : 'Select product…'}
+        </span>
+        <ChevronDown className="h-4 w-4 shrink-0 text-gray-400" />
+      </button>
+      {open && !disabled && (
+        <div className="mt-1 rounded-lg border bg-white shadow-sm">
+          <div className="relative border-b p-2">
+            <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <input
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setOpen(false);
+                if (e.key === 'Enter') { e.preventDefault(); const first = goods[0] ?? services[0]; if (first) pick(first.id); }
+              }}
+              placeholder="Type to search products…"
+              aria-label="Search products"
+              className="w-full rounded-md border py-1.5 pl-8 pr-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+            />
+          </div>
+          <ul className="max-h-60 overflow-y-auto py-1">
+            {products === null && <li className="px-3 py-2 text-sm text-gray-400">Loading…</li>}
+            {goods.map(option)}
+            {services.length > 0 && (
+              <li className="border-t px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-400">Service / fee items</li>
+            )}
+            {services.map(option)}
+            {products !== null && goods.length === 0 && services.length === 0 && (
+              <li className="px-3 py-2 text-sm text-gray-500">
+                No product matches “{query.trim()}”. Add it in Inventory first.
+              </li>
+            )}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }
 

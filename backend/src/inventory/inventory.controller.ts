@@ -4,6 +4,7 @@ import {
   Post,
   Put,
   Patch,
+  Delete,
   Body,
   Param,
   Query,
@@ -128,6 +129,19 @@ export class InventoryController {
   @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER, Role.INVENTORY_MANAGER)
   createCategory(@Body() body: { name: string }) {
     return this.inventoryService.createCategory(body.name);
+  }
+
+  @Patch('categories/:id')
+  @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER)
+  renameCategory(@Param('id') id: string, @Body() body: { name: string }) {
+    return this.inventoryService.renameCategory(id, body?.name);
+  }
+
+  // ?moveTo=<categoryId> is required when the category still has products.
+  @Delete('categories/:id')
+  @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER)
+  deleteCategory(@Param('id') id: string, @Query('moveTo') moveTo?: string) {
+    return this.inventoryService.deleteCategory(id, moveTo || undefined);
   }
 
   @Post('products/import')

@@ -316,16 +316,60 @@ export class InventoryService {
       .filter((s) => s.currentStock <= s.threshold);
   }
 
+  // productCount: how many products sit in each category (for Manage categories).
   async listCategories() {
-    return this.prisma.category.findMany({ orderBy: { name: 'asc' } });
+    const cats = await this.prisma.category.findMany({
+      orderBy: { name: 'asc' },
+      include: { _count: { select: { products: true } } },
+    });
+    return cats.map(({ _count, ...c }) => ({ ...c, productCount: _count.products }));
+  }
+
+  // Names are matched ignoring case, so "irf" and "IRF" can't both exist.
+  private async assertCategoryNameFree(name: string, exceptId?: string) {
+    const clash = await this.prisma.category.findFirst({
+      where: { name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) },
+    });
+    if (clash) throw new ConflictException(`Category "${clash.name}" already exists`);
   }
 
   async createCategory(name: string) {
-    const trimmed = name.trim();
+    const trimmed = (name ?? '').trim();
     if (!trimmed) throw new BadRequestException('Category name is required');
-    const existing = await this.prisma.category.findUnique({ where: { name: trimmed } });
-    if (existing) throw new ConflictException('Category already exists');
+    await this.assertCategoryNameFree(trimmed);
     return this.prisma.category.create({ data: { name: trimmed } });
+  }
+
+  async renameCategory(id: string, name: string) {
+    const trimmed = (name ?? '').trim();
+    if (!trimmed) throw new BadRequestException('Category name is required');
+    const cat = await this.prisma.category.findUnique({ where: { id } });
+    if (!cat) throw new NotFoundException('Category not found');
+    await this.assertCategoryNameFree(trimmed, id);
+    return this.prisma.category.update({ where: { id }, data: { name: trimmed } });
+  }
+
+  // Deletes a category. Every product needs a category, so one that still
+  // has products must name where they move to (this is also how two
+  // categories are merged).
+  async deleteCategory(id: string, moveToId?: string) {
+    const cat = await this.prisma.category.findUnique({
+      where: { id },
+      include: { _count: { select: { products: true } } },
+    });
+    if (!cat) throw new NotFoundException('Category not found');
+    const count = cat._count.products;
+    if (count > 0) {
+      if (!moveToId) throw new BadRequestException(`"${cat.name}" has ${count} product(s) — choose a category to move them to`);
+      if (moveToId === id) throw new BadRequestException('Choose a different category to move the products to');
+      const target = await this.prisma.category.findUnique({ where: { id: moveToId } });
+      if (!target) throw new NotFoundException('Category to move the products to was not found');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      if (count > 0) await tx.product.updateMany({ where: { categoryId: id }, data: { categoryId: moveToId! } });
+      await tx.category.delete({ where: { id } });
+    });
+    return { deleted: true, moved: count };
   }
 
   async importProducts(
