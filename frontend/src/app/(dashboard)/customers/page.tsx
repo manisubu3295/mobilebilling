@@ -274,7 +274,14 @@ function CustomersInner() {
         )}
       </div>
 
-      {showAdd && <CustomerFormModal onClose={() => setShowAdd(false)} onSave={() => { setShowAdd(false); load(search, customers.length + 1); }} />}
+      {showAdd && (
+        <CustomerFormModal
+          onClose={() => setShowAdd(false)}
+          onSave={() => { setShowAdd(false); load(search, customers.length + 1); }}
+          onUseExisting={(c) => { setShowAdd(false); router.push(`/customers/${c.id}`); }}
+          useExistingLabel="Open customer — add the new product there"
+        />
+      )}
       {editing && (
         <CustomerFormModal
           customer={editing}

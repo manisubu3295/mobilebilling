@@ -490,8 +490,14 @@ function AddProductModal({ onClose, onSave }: { onClose: () => void; onSave: () 
   const [newCategoryName, setNewCategoryName] = useState('');
   const [savingCategory, setSavingCategory] = useState(false);
 
+  const [managingCategories, setManagingCategories] = useState(false);
+  // Hidden (inactive) categories aren't offered for a new product.
   const loadCategories = useCallback(() => {
-    api.get('/inventory/categories').then(({ data }) => setCategories(data)).catch(() => {});
+    api.get('/inventory/categories').then(({ data }) => {
+      const active = (data as Array<{ id: string; name: string; isActive?: boolean }>).filter((c) => c.isActive !== false);
+      setCategories(active);
+      setForm((p) => (p.categoryId && !active.some((c) => c.id === p.categoryId) ? { ...p, categoryId: '' } : p));
+    }).catch(() => {});
   }, []);
 
   useEffect(() => { loadCategories(); }, [loadCategories]);
@@ -587,7 +593,13 @@ function AddProductModal({ onClose, onSave }: { onClose: () => void; onSave: () 
             <Field label="Brand" value={form.brand} onChange={f('brand')} />
             <Field label="SKU / Item Code" value={form.partNumber} onChange={f('partNumber')} placeholder="e.g. SKU-1234" />
             <div>
-              <label className="block text-xs font-medium text-gray-600 mb-1">Category *</label>
+              <div className="mb-1 flex items-center justify-between">
+                <label className="block text-xs font-medium text-gray-600">Category *</label>
+                <button type="button" onClick={() => setManagingCategories(true)} className="text-xs font-medium text-red-700 hover:text-red-800">
+                  Manage categories
+                </button>
+              </div>
+              {managingCategories && <CategoriesModal onClose={() => setManagingCategories(false)} onChanged={loadCategories} />}
               {!showNewCategory ? (
                 <select
                   value={form.categoryId}
@@ -719,7 +731,8 @@ function EditProductModal({ product, onClose, onSave, onRefresh }: { product: Pr
 
   useEffect(() => {
     api.get('/inventory/categories').then(({ data }) => {
-      setCategories(data);
+      // Hidden categories aren't offered — except the one this product is in.
+      setCategories(data.filter((c: any) => c.isActive !== false || c.name === product.category.name));
       const current = data.find((c: any) => c.name === product.category.name);
       if (current) setForm((p) => ({ ...p, categoryId: current.id }));
     }).catch(() => {});

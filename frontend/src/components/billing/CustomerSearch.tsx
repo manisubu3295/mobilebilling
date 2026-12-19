@@ -155,6 +155,8 @@ export function CustomerSearch({ selectedId, onSelect }: CustomerSearchProps) {
         <CustomerFormModal
           onClose={() => setShowCreate(false)}
           onSave={(c) => { setShowCreate(false); if (c) handleSelect(c); }}
+          onUseExisting={(c) => { setShowCreate(false); handleSelect(c as any); }}
+          useExistingLabel="Bill to this customer"
         />
       )}
     </div>

@@ -133,8 +133,8 @@ export class InventoryController {
 
   @Patch('categories/:id')
   @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER)
-  renameCategory(@Param('id') id: string, @Body() body: { name: string }) {
-    return this.inventoryService.renameCategory(id, body?.name);
+  updateCategory(@Param('id') id: string, @Body() body: { name?: string; isActive?: boolean }) {
+    return this.inventoryService.updateCategory(id, body ?? {});
   }
 
   // ?moveTo=<categoryId> is required when the category still has products.

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Plus, Users, X } from 'lucide-react';
 import api from '@/lib/api';
 import { CountryCodeInput } from '@/components/common/CountryCodeInput';
@@ -20,9 +20,30 @@ export interface CustomerFormCustomer {
   altPhones?: Array<{ phone: string; countryCode?: string; label: string | null }>;
 }
 
+export interface ExistingCustomer {
+  id: string;
+  name: string;
+  phone: string;
+  countryCode?: string;
+  cardNo: string | null;
+  isActive: boolean;
+  address: string | null;
+  city: string | null;
+}
+
 // Add / edit a customer — the one form used everywhere (Customers page and
 // the "New" button while billing). onSave gets the saved customer.
-export function CustomerFormModal({ customer, onClose, onSave }: { customer?: CustomerFormCustomer; onClose: () => void; onSave: (saved: any) => void }) {
+// While adding, the number is looked up as it is typed: a customer who is
+// already here (buying another product, say) is shown with a button to use
+// them instead — onUseExisting; each product they buy gets its own
+// warranty/AMC either way.
+export function CustomerFormModal({ customer, onClose, onSave, onUseExisting, useExistingLabel = 'Use this customer' }: {
+  customer?: CustomerFormCustomer;
+  onClose: () => void;
+  onSave: (saved: any) => void;
+  onUseExisting?: (c: ExistingCustomer) => void;
+  useExistingLabel?: string;
+}) {
   const isEdit = !!customer;
   const [form, setForm] = useState({
     name: customer?.name ?? '',
@@ -47,10 +68,35 @@ export function CustomerFormModal({ customer, onClose, onSave }: { customer?: Cu
   // saves the remaining products (never a second customer).
   const [savedId, setSavedId] = useState<string | null>(null);
   const [saved, setSaved] = useState<any>(null);
+  const [existing, setExisting] = useState<ExistingCustomer | null>(null);
+  const [usingExisting, setUsingExisting] = useState(false);
+
+  // New customer: who already has this number? (digits only, so spaces / +91 don't matter)
+  useEffect(() => {
+    if (isEdit || savedId) return;
+    const digits = form.phone.replace(/\D/g, '');
+    if (digits.length < 7) { setExisting(null); return; }
+    let cancelled = false;
+    const t = setTimeout(() => {
+      api.get('/customers/by-phone', { params: { phone: form.phone } })
+        .then(({ data }) => { if (!cancelled) setExisting(data?.customer ?? null); })
+        .catch(() => {});
+    }, 350);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [form.phone, isEdit, savedId]);
+
+  const useExisting = async () => {
+    if (!existing || !onUseExisting) return;
+    setUsingExisting(true);
+    // An inactive customer is switched back on so they show in lists again.
+    if (!existing.isActive) await api.patch(`/customers/${existing.id}/toggle`).catch(() => {});
+    setUsingExisting(false);
+    onUseExisting({ ...existing, isActive: true });
+  };
 
   const handleSave = async () => {
     setError('');
-    if (!form.name || !form.phone) { setError('Name and phone are required.'); return; }
+    if (!form.name || !form.phone) { setError('Name and WhatsApp number are required.'); return; }
     if (tags.some((t) => !t.productId)) { setError('Select a product for each product row, or remove the empty row.'); return; }
     setSaving(true);
     let customerId = savedId;
@@ -106,9 +152,8 @@ export function CustomerFormModal({ customer, onClose, onSave }: { customer?: Cu
           {error && <p className="text-sm text-red-600 bg-red-50 p-2 rounded">{error}</p>}
           {[
             { label: 'Full Name *', key: 'name', placeholder: '' },
-            { label: 'Phone *', key: 'phone', placeholder: '9876543210' },
+            { label: 'WhatsApp number *', key: 'phone', placeholder: '9876543210' },
             { label: '__alts__', key: '__alts__', placeholder: '' },
-            { label: 'Email', key: 'email', placeholder: '' },
             { label: 'Address', key: 'address', placeholder: '' },
             { label: 'City', key: 'city', placeholder: '' },
             { label: 'Land Mark', key: 'landmark', placeholder: '' },
@@ -124,10 +169,28 @@ export function CustomerFormModal({ customer, onClose, onSave }: { customer?: Cu
                   value={form.phone}
                   onChange={f('phone')}
                   placeholder={placeholder}
-                  aria-label="Phone"
+                  aria-label="WhatsApp number"
                   className="min-w-0 flex-1 border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
                 />
               </div>
+              {existing && !isEdit && !savedId && (
+                <div role="status" className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
+                  <p className="text-amber-900">
+                    Already a customer: <span className="font-semibold">{existing.name}</span>
+                    {existing.cardNo ? ` · Card ${existing.cardNo}` : ''}
+                    {existing.city ? ` · ${existing.city}` : ''}
+                    {!existing.isActive ? ' · inactive' : ''}
+                  </p>
+                  <p className="mt-0.5 text-xs text-amber-800">
+                    Buying another product? Use the same customer — each product gets its own warranty and service.
+                  </p>
+                  {onUseExisting && (
+                    <button type="button" onClick={useExisting} disabled={usingExisting} className="mt-2 w-full rounded-lg bg-amber-600 py-1.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50">
+                      {usingExisting ? 'Opening…' : useExistingLabel}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           ) : key === '__alts__' ? (
             <div key={key} className="space-y-2">

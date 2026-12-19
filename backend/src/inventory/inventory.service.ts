@@ -336,17 +336,29 @@ export class InventoryService {
   async createCategory(name: string) {
     const trimmed = (name ?? '').trim();
     if (!trimmed) throw new BadRequestException('Category name is required');
+    // Re-adding a hidden category's name brings it back instead of failing
+    // with "already exists" for a name the person can't see in the list.
+    const hidden = await this.prisma.category.findFirst({ where: { name: { equals: trimmed, mode: 'insensitive' }, isActive: false } });
+    if (hidden) return this.prisma.category.update({ where: { id: hidden.id }, data: { isActive: true } });
     await this.assertCategoryNameFree(trimmed);
     return this.prisma.category.create({ data: { name: trimmed } });
   }
 
-  async renameCategory(id: string, name: string) {
-    const trimmed = (name ?? '').trim();
-    if (!trimmed) throw new BadRequestException('Category name is required');
+  // Rename and/or hide (isActive false) a category. A hidden category keeps
+  // its products but isn't offered when adding or editing a product.
+  async updateCategory(id: string, body: { name?: string; isActive?: boolean }) {
     const cat = await this.prisma.category.findUnique({ where: { id } });
     if (!cat) throw new NotFoundException('Category not found');
-    await this.assertCategoryNameFree(trimmed, id);
-    return this.prisma.category.update({ where: { id }, data: { name: trimmed } });
+    const data: { name?: string; isActive?: boolean } = {};
+    if (body?.name !== undefined) {
+      const trimmed = String(body.name ?? '').trim();
+      if (!trimmed) throw new BadRequestException('Category name is required');
+      await this.assertCategoryNameFree(trimmed, id);
+      data.name = trimmed;
+    }
+    if (typeof body?.isActive === 'boolean') data.isActive = body.isActive;
+    if (!Object.keys(data).length) throw new BadRequestException('Nothing to change');
+    return this.prisma.category.update({ where: { id }, data });
   }
 
   // Deletes a category. Every product needs a category, so one that still

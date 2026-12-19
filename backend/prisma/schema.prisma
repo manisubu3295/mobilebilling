@@ -296,6 +296,8 @@ model RefreshToken {
 model Category {
   id       String    @id @default(cuid())
   name     String    @unique
+  // Hidden categories stay on their products but aren't offered for new ones.
+  isActive Boolean   @default(true) @map("is_active")
   products Product[]
 
   @@map("categories")

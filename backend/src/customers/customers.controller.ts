@@ -64,6 +64,12 @@ export class CustomersController {
     return this.customersService.nextCardNo(storeId);
   }
 
+  // Who already has this number — the customer form checks it as it is typed.
+  @Get('by-phone')
+  async byPhone(@Query('phone') phone?: string) {
+    return { customer: await this.customersService.findByPhone(phone ?? '') };
+  }
+
   @Get(':id/history')
   @Roles(Role.SUPER_ADMIN, Role.STORE_MANAGER, Role.BILLING_CLERK)
   history(@Param('id') id: string) {

@@ -57,7 +57,13 @@ export class CustomersService {
   async create(dto: CreateCustomerDto, storeId: string) {
     const { altPhones, ...rest } = dto;
     const alts = this.cleanAltPhones(altPhones, dto.phone);
-    await this.assertPhonesFree([dto.phone.trim(), ...alts.map((a) => a.phone)]);
+    // A number belongs to one customer only — compared on digits, so the
+    // same number typed differently (spaces, +91…) can't make a second
+    // record for a customer who is already here (active or not).
+    for (const p of [dto.phone, ...alts.map((a) => a.phone)]) {
+      const owner = await this.findByPhone(p);
+      if (owner) throw new ConflictException(`${p.trim()} is already the number of ${owner.name}${owner.isActive ? '' : ' (inactive)'}`);
+    }
 
     const data = {
       ...normalizeCardNo(rest),
@@ -95,6 +101,25 @@ export class CustomersService {
       out.push({ phone, countryCode: cleanCountryCode(a.countryCode), label: typeof a.label === 'string' ? a.label.trim().slice(0, 30) || null : null, sortOrder: out.length });
     }
     return out;
+  }
+
+  // The customer who already has this number (main or alternate, active or
+  // not), compared on digits only — "98765 43210", "+91 9876543210" and
+  // "9876543210" are the same number. Null when nobody has it.
+  async findByPhone(phone: string) {
+    const digits = String(phone ?? '').replace(/\D/g, '');
+    if (digits.length < 7) return null;
+    const key = digits.slice(-10);
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM customers WHERE right(regexp_replace(phone, '[^0-9]', '', 'g'), 10) = ${key}
+      UNION
+      SELECT customer_id AS id FROM customer_phones WHERE right(regexp_replace(phone, '[^0-9]', '', 'g'), 10) = ${key}
+      LIMIT 1`;
+    if (!rows.length) return null;
+    return this.prisma.customer.findUnique({
+      where: { id: rows[0].id },
+      select: { id: true, name: true, phone: true, countryCode: true, cardNo: true, isActive: true, address: true, city: true },
+    });
   }
 
   // A number — main or alternate — belongs to one customer only.
