@@ -6,7 +6,7 @@
 # Usage (on the server, from the repo root):
 #   ./deploy.sh                 # deploys the h2o-billing branch
 #   ./deploy.sh main            # or another branch
-#   SKIP_WEBSITE=1 ./deploy.sh  # skip the H2O shop website
+# The H2O shop website is always built and reloaded with the rest.
 set -euo pipefail
 
 BRANCH="${1:-h2o-billing}"
@@ -15,12 +15,9 @@ cd "$ROOT"
 
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 
-for f in backend/.env frontend/.env.local; do
+for f in backend/.env frontend/.env.local h2o-website/.env.local; do
   [ -f "$f" ] || { echo "Missing $f — create it before deploying (see the *.example files)."; exit 1; }
 done
-if [ -z "${SKIP_WEBSITE:-}" ] && [ ! -f h2o-website/.env.local ]; then
-  echo "Missing h2o-website/.env.local (or run with SKIP_WEBSITE=1)."; exit 1
-fi
 
 step "Pulling $BRANCH"
 git fetch origin
@@ -42,20 +39,14 @@ cd "$ROOT/frontend"
 npm ci
 npm run build
 
-if [ -z "${SKIP_WEBSITE:-}" ]; then
-  step "Shop website: install + build"
-  cd "$ROOT/h2o-website"
-  npm ci
-  npm run build
-fi
+step "Shop website: install + build"
+cd "$ROOT/h2o-website"
+npm ci
+npm run build
 
 step "Reloading PM2"
 cd "$ROOT"
-if [ -n "${SKIP_WEBSITE:-}" ]; then
-  pm2 startOrReload ecosystem.config.js --only billing-api,billing-web --update-env
-else
-  pm2 startOrReload ecosystem.config.js --update-env
-fi
+pm2 startOrReload ecosystem.config.js --update-env
 pm2 save
 
 step "Done"
