@@ -17,6 +17,7 @@ import { SignupDto } from './dto/signup.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { MailerService } from '../mailer/mailer.service';
+import { accountAllowed, onlyAccountId } from '../common/single-tenant';
 
 @Injectable()
 export class AuthService {
@@ -30,6 +31,7 @@ export class AuthService {
   ) {}
 
   async signup(dto: SignupDto) {
+    if (onlyAccountId()) throw new ForbiddenException('New sign-ups are closed on this server');
     const existing = await this.master.platformAccount.findFirst({
       where: { OR: [{ email: dto.email }, { phone: dto.phone }] },
     });
@@ -92,7 +94,7 @@ export class AuthService {
       include: { account: true },
     });
     const account = userEmail?.account;
-    if (!account || account.status !== 'ACTIVE') {
+    if (!account || account.status !== 'ACTIVE' || !accountAllowed(account.id)) {
       throw new UnauthorizedException('Invalid credentials');
     }
 
@@ -166,7 +168,7 @@ export class AuthService {
       include: { account: true },
     });
     const account = userEmail?.account;
-    if (account && account.status === 'ACTIVE') {
+    if (account && account.status === 'ACTIVE' && accountAllowed(account.id)) {
       await this.master.passwordResetRequest.create({
         data: { accountId: account.id, requestedEmail: dto.email },
       });

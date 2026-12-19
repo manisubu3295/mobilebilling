@@ -33,8 +33,20 @@ async function main() {
 
   // The legacy tenant may also be DATABASE_URL — dedupe so it runs once.
   const urls = new Map<string, string>();
-  if (process.env.DATABASE_URL) urls.set(process.env.DATABASE_URL, 'DATABASE_URL');
-  for (const a of accounts) urls.set(a.tenantDbUrl, `${a.businessName} (${a.id})`);
+  // Single-business server (ONLY_ACCOUNT_ID in .env): migrate that database
+  // only — the others belong to another server and must not be touched.
+  const only = process.env.ONLY_ACCOUNT_ID?.trim();
+  if (only) {
+    const mine = accounts.find((a) => a.id === only);
+    if (!mine) {
+      console.error(`ONLY_ACCOUNT_ID=${only} is not an account in the master database — nothing migrated.`);
+      process.exit(1);
+    }
+    urls.set(mine.tenantDbUrl, `${mine.businessName} (${mine.id}) — single-business server`);
+  } else {
+    if (process.env.DATABASE_URL) urls.set(process.env.DATABASE_URL, 'DATABASE_URL');
+    for (const a of accounts) urls.set(a.tenantDbUrl, `${a.businessName} (${a.id})`);
+  }
 
   console.log(`Migrating ${urls.size} tenant database(s)…`);
   let failed = 0;

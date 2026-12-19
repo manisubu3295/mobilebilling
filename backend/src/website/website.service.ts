@@ -3,6 +3,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service';
 import { MasterPrismaService } from '../master-prisma/master-prisma.service';
 import { TenantConnectionManager } from '../prisma/tenant-connection.manager';
+import { accountAllowed } from '../common/single-tenant';
 import { LeadStatus, NotificationType } from '@prisma/client';
 import { CreateLeadDto } from './dto/create-lead.dto';
 import { UpdateLeadDto } from './dto/update-lead.dto';
@@ -62,7 +63,7 @@ export class WebsiteService {
 
   private async resolvePublicAccount(siteKey: string) {
     const account = await this.master.platformAccount.findUnique({ where: { siteKey } });
-    if (!account || account.status !== 'ACTIVE' || !account.websiteEnabled) {
+    if (!account || account.status !== 'ACTIVE' || !account.websiteEnabled || !accountAllowed(account.id)) {
       throw new NotFoundException('Site not found');
     }
     return account;

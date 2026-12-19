@@ -1,6 +1,7 @@
 import { Injectable, OnModuleDestroy, UnauthorizedException } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { MasterPrismaService } from '../master-prisma/master-prisma.service';
+import { accountAllowed } from '../common/single-tenant';
 
 interface CacheEntry {
   client: PrismaClient;
@@ -24,6 +25,9 @@ export class TenantConnectionManager implements OnModuleDestroy {
   }
 
   async getClientForAccount(accountId: string): Promise<PrismaClient> {
+    // Single-business mode (ONLY_ACCOUNT_ID): every other account is refused —
+    // this one check covers sessions, token refresh, public site and bill links.
+    if (!accountAllowed(accountId)) throw new UnauthorizedException('Account not found or inactive');
     const cached = this.cache.get(accountId);
     if (cached) {
       cached.lastUsed = Date.now();
