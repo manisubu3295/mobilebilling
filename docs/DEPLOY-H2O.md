@@ -2,18 +2,27 @@
 
 Server folder: `/var/www/website/h2o/mobilebilling` · branch: `h2o-billing`
 
-This server runs three PM2 processes. Each one keeps its own start command and
-port; always use `pm2 restart <name>`, never `pm2 start ecosystem.config.js`
-or `startOrReload` (those replace the saved command, which once broke the shop).
+This server is shared with many other apps (other Aadhirai sites, the
+multi-business billing on billing.aadhiraiinnovations.com, …). H2O runs three
+PM2 processes; each keeps its own start command and port. Always use
+`pm2 restart <name>`. Never use a PM2 ecosystem file or `startOrReload` here:
+PM2 names and ports are shared by every app on the server, and that once broke
+the shop.
 
-| PM2 name      | What                         | Domain                        |
-|---------------|------------------------------|-------------------------------|
-| `billing-api` | backend API                  | billing.h2owaterpurifier.com/api |
-| `billing-web` | billing app                  | billing.h2owaterpurifier.com  |
-| `h2o-website` | shop website                 | h2owaterpurifier.com          |
+| What          | Domain                              | Port (nginx) |
+|---------------|-------------------------------------|--------------|
+| backend API   | billing.h2owaterpurifier.com (/api) | 4001         |
+| billing app   | billing.h2owaterpurifier.com        | 6002         |
+| shop website  | h2owaterpurifier.com                | 6001         |
 
-The ports are whatever nginx sends each domain to:
+Ports 3000, 3001 and 4000 belong to other sites (demo., billing. and
+api-billing.aadhiraiinnovations.com) — never start H2O on them.
+Check the ports any time with:
 `nginx -T 2>/dev/null | grep -E "server_name|proxy_pass"`
+Check which PM2 process is which with `pm2 list` and
+`pm2 describe <name> | grep -E "script path|script args|exec cwd"`.
+Below, the shop is `h2o-website`; use the names `pm2 list` shows for the API
+and billing app if they differ from `billing-api` / `billing-web`.
 
 ## One-time: lock this server to H2O only
 
@@ -86,10 +95,10 @@ curl -s -o /dev/null -w "%{http_code}\n" https://billing.h2owaterpurifier.com/  
 
 ## If a process was deleted and must be recreated
 
-Use the port nginx expects for that domain:
+Ports as nginx expects them (see the table above):
 ```bash
-cd /var/www/website/h2o/mobilebilling/h2o-website && pm2 start npm --name h2o-website -- start -- -p <PORT>
-cd /var/www/website/h2o/mobilebilling/frontend    && pm2 start npm --name billing-web -- start -- -p <PORT>
-cd /var/www/website/h2o/mobilebilling/backend     && PORT=<PORT> pm2 start dist/main.js --name billing-api
+cd /var/www/website/h2o/mobilebilling/h2o-website && pm2 start npm --name h2o-website -- start -- -p 6001
+cd /var/www/website/h2o/mobilebilling/frontend    && pm2 start npm --name billing-web -- start -- -p 6002
+cd /var/www/website/h2o/mobilebilling/backend     && PORT=4001 pm2 start dist/main.js --name billing-api
 pm2 save
 ```
